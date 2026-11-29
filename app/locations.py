@@ -6,13 +6,17 @@ The SMB password goes straight to the helper (which stores it root-only in
 
 import asyncio
 import json
+import logging
 import os
 import re
+import time
 from urllib.parse import unquote
 import shutil
 import uuid
 
-from . import config, db
+from . import auth, config, db
+
+log = logging.getLogger("anistash.locations")
 
 SMB_FIELDS = ("server", "share", "subpath", "username", "domain", "vers")
 NFS_FIELDS = ("server", "export", "options")
@@ -77,7 +81,9 @@ def is_mounted(row) -> bool:
 
 def status(row) -> dict:
     path = row["path"]
-    info = {"mounted": True, "writable": False, "free_bytes": None, "total_bytes": None}
+    info = {"mounted": True, "writable": False, "free_bytes": None, "total_bytes": None,
+            "failures": row["mount_failures"], "gave_up": gave_up(row), "error": row["mount_error"],
+            "checked": row["mount_checked"], "max_tries": MAX_TRIES}
     if row["type"] != "local":
         info["mounted"] = is_mounted(row)
     if info["mounted"] and os.path.isdir(path):
@@ -258,15 +264,126 @@ async def update(location_id: int, data: dict) -> dict:
         "UPDATE locations SET name = ?, config = ?, path = ?, server_path = ? WHERE id = ?",
         (name, json.dumps(cfg), path, server_path, location_id),
     )
+    _reset(location_id)
     return to_dict(get(location_id))
 
 
 async def test(location_id: int) -> dict:
     row = get(location_id)
-    if not is_mounted(row):
+    if not await reachable(row):
         await _helper("remount", str(location_id))
     write_test(row["path"])
+    _reset(location_id)  # a person fixed it: the next drop gets fresh tries
     return status(get(location_id))
+
+
+# Keeping shares mounted --------------------------------------------------------------
+#
+# A NAS that reboots or drops off the network leaves its share unmounted, and every download
+# to it fails. The watchdog notices and remounts it, MAX_TRIES times at most, spaced out so a
+# rebooting NAS has time to come back. After that it stops, and people starting a download are
+# told it won't work. A successful Test, an edit or a restart of AniStash gives fresh tries.
+
+MAX_TRIES = 3
+RETRY_GAPS = (0, 120, 300)  # seconds to wait before try 1, 2 and 3
+WATCH_EVERY = 60
+_last_try: dict[int, float] = {}
+_locks: dict[int, asyncio.Lock] = {}
+
+
+def gave_up(row) -> bool:
+    return row["type"] != "local" and row["mount_failures"] >= MAX_TRIES
+
+
+def _healthy(row) -> bool:
+    """Mounted and answering. A dead SMB connection can still look mounted, so read it too."""
+    if not is_mounted(row):
+        return False
+    try:
+        os.listdir(config.MOUNT_ROOT / f"loc{row['id']}")
+    except OSError:
+        return False
+    return True
+
+
+async def reachable(row, timeout: float = 10) -> bool:
+    if row["type"] == "local":
+        return True
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(_healthy, row), timeout)
+    except asyncio.TimeoutError:
+        return False  # a hung share counts as down
+
+
+def _reset(location_id: int) -> None:
+    _last_try.pop(location_id, None)
+    db.execute("UPDATE locations SET mount_failures = 0, mount_error = '', mount_checked = ? WHERE id = ?",
+               (int(time.time()), location_id))
+
+
+def _due(row) -> bool:
+    gap = RETRY_GAPS[min(row["mount_failures"], MAX_TRIES - 1)]
+    return time.monotonic() - _last_try.get(row["id"], -1e9) >= gap
+
+
+def down_message(row) -> str:
+    reason = f" ({row['mount_error']})" if row["mount_error"] else ""
+    return (f"{row['name']} isn't mounted, so downloads to it won't work. AniStash tried to reconnect it {MAX_TRIES} "
+            f"times{reason}, then stopped. An admin can test it under Settings → Storage.")
+
+
+async def state(location_id: int) -> str:
+    """'ok', 'waiting' (down, still trying to reconnect) or 'gave_up'. Doesn't try to reconnect."""
+    row = get(location_id)
+    if await reachable(row):
+        return "ok"
+    return "gave_up" if gave_up(row) else "waiting"
+
+
+async def ensure(location_id: int) -> str:
+    """Like state(), but remounts a share that's down when a try is due. Counts failed tries."""
+    lock = _locks.setdefault(location_id, asyncio.Lock())
+    async with lock:
+        row = get(location_id)
+        if await reachable(row):
+            if row["mount_failures"]:
+                _reset(location_id)  # it came back by itself
+                auth.audit("anistash", "mount_reconnected", row["name"])
+            return "ok"
+        if gave_up(row):
+            return "gave_up"
+        if not _due(row):
+            return "waiting"
+        _last_try[location_id] = time.monotonic()
+        try:
+            await _helper("remount", str(location_id))
+            if not await reachable(row):
+                raise LocationError("It mounted but can't be read")
+        except LocationError as exc:
+            tries = row["mount_failures"] + 1
+            db.execute("UPDATE locations SET mount_failures = ?, mount_error = ?, mount_checked = ? WHERE id = ?",
+                       (tries, str(exc)[:200], int(time.time()), location_id))
+            log.warning("Reconnecting %s failed (try %d of %d): %s", row["name"], tries, MAX_TRIES, exc)
+            if tries >= MAX_TRIES:
+                auth.audit("anistash", "mount_gave_up", f"{row['name']}: {exc}")
+                return "gave_up"
+            return "waiting"
+        _reset(location_id)
+        log.info("Reconnected %s", row["name"])
+        auth.audit("anistash", "mount_reconnected", row["name"])
+        return "ok"
+
+
+async def watchdog() -> None:
+    """Every minute: remount network shares that dropped off."""
+    db.execute("UPDATE locations SET mount_failures = 0")  # a restart gives fresh tries
+    while True:
+        try:
+            for row in db.query("SELECT id FROM locations WHERE type != 'local'"):
+                await ensure(row["id"])
+        except Exception:
+            log.exception("Mount watchdog failed")
+        await asyncio.sleep(WATCH_EVERY)
 
 
 async def remove(location_id: int) -> None:

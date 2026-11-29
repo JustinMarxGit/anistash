@@ -623,6 +623,7 @@ const TIPS = [
   ['[data-usenew]', "Create this new folder here and save downloads in it"],
   ['[data-browse]', "List the folders this NFS server shares"],
   ['[data-act="test"]', "Check this folder can be reached and written to (reconnects it if needed)"],
+  ['#share-reconnect', "Try to mount the NAS again now, then start the download if it's back"],
   ['[data-act="edit"]', "Change this download folder's settings"],
   ['[data-act="default"]', "Pick this folder automatically for new downloads"],
   ['.loc[data-loc] [data-act="remove"]', "Stop using this folder. Files already there stay"],
@@ -1831,9 +1832,10 @@ async function queueSheet(picked, mode) {
       season: Number(f[`season-${i}`]), offset: Number(f[`offset-${i}`] || 0),
     })).filter((e) => e.episodes.length);
     try {
-      const r = await busy(ev.submitter, () => api("/api/queue", { method: "POST", body: {
+      const r = await busy(ev.submitter, () => queueDownload({
         series_name: f.series_name, location_id: Number(f.location_id), mode, quality: f.quality, entries,
-      } }));
+      }));
+      if (!r) return;
       s.remove();
       queuedToast(r);
     } catch (e) { toast(e.message, true); }
@@ -1845,13 +1847,51 @@ function queuedToast(r) {
   if (r.skipped_existing) parts.push(`${r.skipped_existing} already downloaded`);
   if (r.skipped_queued) parts.push(`${r.skipped_queued} already queued`);
   toast(parts.join(" · "));
+  if (r.warning) toast(r.warning, true);
   refreshBadge();
+}
+
+// Starts a download. When its NAS is unmounted and AniStash gave up reconnecting it, the server
+// refuses (503) and this says why; an admin can reconnect it right there and carry on.
+// Returns the queue result, or null when the download wasn't started.
+async function queueDownload(body) {
+  try { return await api("/api/queue", { method: "POST", body }); }
+  catch (e) {
+    if (e.status !== 503) throw e;
+    if (!(await shareDownSheet(e.message, body.location_id))) return null;
+    return api("/api/queue", { method: "POST", body });
+  }
+}
+
+function shareDownSheet(message, locationId) {
+  return new Promise((resolve) => {
+    const sh = sheet(`
+      <h2>Downloads won't work right now</h2>
+      <div class="warn-box">${esc(message)}</div>
+      <p class="muted">${can.admin() ? "Check the NAS is switched on and on the network, then reconnect it."
+        : "Ask an admin to check the NAS. Your download wasn't started."}</p>
+      <div class="error-box" hidden></div>
+      <div class="row">
+        ${can.admin() ? `<button class="primary" id="share-reconnect">Reconnect now</button>` : ""}
+        <button data-close>Close</button>
+      </div>`, { dismissable: false });
+    const done = (ok) => { sh.remove(); resolve(ok); };
+    sh.querySelector("[data-close]").onclick = () => done(false);
+    sh.querySelector("#share-reconnect")?.addEventListener("click", async (ev) => {
+      const err = sh.querySelector(".error-box");
+      try {
+        await busy(ev.currentTarget, () => api(`/api/locations/${locationId}/test`, { method: "POST" }));
+        toast("Reconnected. Starting the download…");
+        done(true);
+      } catch (e) { err.hidden = false; err.textContent = `Still can't reach it: ${e.message}`; }
+    });
+  });
 }
 
 function locationSelect(locs, selectedId) {
   if (!locs.length) return `<div class="warn-box">No download locations. Add one in Settings.</div>`;
   const chosen = selectedId ?? locs.find((l) => l.is_default)?.id;
-  return `<select name="location_id">${locs.map((l) => `<option value="${l.id}" ${l.id === chosen ? "selected" : ""}>${esc(l.name)}${l.status && !(l.status.mounted && l.status.writable) ? " (offline)" : ""}</option>`).join("")}</select>`;
+  return `<select name="location_id">${locs.map((l) => `<option value="${l.id}" ${l.id === chosen ? "selected" : ""}>${esc(l.name)}${!l.status ? "" : !l.status.mounted ? " (not mounted)" : !l.status.writable ? " (offline)" : ""}</option>`).join("")}</select>`;
 }
 
 function qualitySelect(current) {
@@ -2056,10 +2096,11 @@ async function showView() {
       episodes: s.episodes.filter((e) => picks.get(s.title).has(e)),
     }));
     try {
-      const r = await busy(ev.currentTarget, () => api("/api/queue", { method: "POST", body: {
+      const r = await busy(ev.currentTarget, () => queueDownload({
         series_name: $("#series").value, location_id: locationId, mode,
         quality: $("select[name=quality]").value, entries,
-      } }));
+      }));
+      if (!r) return;
       queuedToast(r);
       for (const set of picks.values()) set.clear();
       renderSeason(); renderTabs();
@@ -2117,7 +2158,8 @@ async function showView() {
             // The followed season catches up by itself; queue the other seasons now
             const others = seasons.filter((x) => x !== chosen && !x.special && x.episodes.length).map((x) => ({
               query: x.query, index: x.index, title: x.title, season: x.season, offset: x.offset, episodes: x.episodes }));
-            if (others.length) queuedToast(await api("/api/queue", { method: "POST", body: { ...common, entries: others } }));
+            const r = others.length && await queueDownload({ ...common, entries: others });
+            if (r) queuedToast(r);
           }
         });
         sh.remove();
@@ -2581,12 +2623,16 @@ async function locationsPanel(container, { onChange, wizard = false } = {}) {
     container.innerHTML = `
       ${data.locations.length ? data.locations.map((l) => {
         const s = l.status;
-        const health = !s.mounted ? `<span class="pill bad">Not mounted</span>` : !s.writable ? `<span class="pill bad">Read-only</span>` : `<span class="pill ok">OK</span>`;
+        const health = !s.mounted && s.gave_up ? `<span class="pill bad">Gave up reconnecting</span>`
+          : !s.mounted && s.failures ? `<span class="pill bad">Reconnecting (try ${s.failures + 1} of ${s.max_tries})</span>`
+          : !s.mounted ? `<span class="pill bad">Not mounted</span>` : !s.writable ? `<span class="pill bad">Read-only</span>` : `<span class="pill ok">OK</span>`;
+        const why = !s.mounted && s.error ? `<div class="err small">${esc(s.error)}${s.checked ? ` · ${relTime(s.checked)}` : ""}${s.gave_up ? ". Test reconnects it" : ""}</div>` : "";
         return `<div class="loc" data-loc="${l.id}">
           <div style="min-width:0">
             <b>${esc(l.name)}</b> ${l.is_default ? `<span class="pill accent">Default</span>` : ""} ${health}
             <div class="path">${esc(l.type.toUpperCase())} → ${esc(l.path)}${l.server_path ? ` · server sees: ${esc(l.server_path)}` : ""}</div>
             ${s.free_bytes != null ? `<div class="muted small">${bytes(s.free_bytes)} free of ${bytes(s.total_bytes)}</div>` : ""}
+            ${why}
           </div>
           <div class="row" style="align-content:start">
             <button class="small" data-act="test">Test</button>

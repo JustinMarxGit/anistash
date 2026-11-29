@@ -56,6 +56,8 @@ It runs in its own Proxmox LXC, created with one command, and works on phones as
   Never a full scan.
 - **Follow shows:** new episodes (and new seasons) download by themselves, timed around each broadcast.
 - **Download locations:** SMB or NFS shares, or local folders, added and tested from the web UI.
+- **Shares that fix themselves:** if your NAS share drops off, AniStash mounts it again by itself (up to 3 tries a
+  few minutes apart). Downloads wait for it meanwhile, and if it gives up, anyone starting a download is told why.
 - **Multi-user:** admin, member and viewer roles, with careful security (see below). Jellyfin users can sign
   in with their Jellyfin account once an admin enables them.
 - **Updates from the web page:** one click (or automatically), with live progress and automatic rollback.
@@ -320,7 +322,10 @@ Settings, locations and the queue survive updates. The web UI port is set in `/e
 ## Troubleshooting
 
 - **Searches fail or return nothing**: the anime site probably changed. Click Settings → Tools & logs → *Update ani-cli and yt-dlp*. This also runs weekly on its own.
-- **A location shows "Not mounted"**: click *Test*, which remounts it and shows the error from the NAS. Check that the share allows the user you entered to write.
+- **A location shows "Not mounted" or "Gave up reconnecting"**: AniStash checks shares every minute and remounts one
+  that dropped off, up to 3 times. If it gave up, the reason is shown under the location (e.g. *Host is down*). Make
+  sure the NAS is on and reachable, then click *Test*, which remounts it and gives it fresh tries. A restart of
+  AniStash does too. Check that the share allows the user you entered to write.
 - **A download shows "scan failed"**: the file is downloaded fine; only the Jellyfin/Plex notification failed. Check the URL, key or token and the chosen library under Settings → Media server.
 - **A Sub + Dub episode only has Japanese audio**: when the dub can't be added (not uploaded yet, a different length, or the site serving the Japanese audio again), the episode is still saved with Japanese audio, and the queue says why.
 - **A dub download has Japanese audio**: AniStash asks ani-cli for the dub correctly (`--dub`), but with ani-cli 5.1.5 its current anime site sometimes hands back the sub stream for dubs. Run *Update ani-cli and yt-dlp* under Settings → Tools & logs; once ani-cli fixes it upstream, dubs come through without any change in AniStash.

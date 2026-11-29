@@ -5,6 +5,18 @@ Newest first. Add an entry here for every release (with the VERSION bump).
 
 CHANGELOG = [
     {
+        "version": "2.1.0",
+        "title": "Your NAS reconnects by itself",
+        "items": [
+            "If your NAS share drops off (a reboot, a network blip), AniStash notices within a minute and mounts it "
+            "again by itself, the same thing Test does. It tries up to 3 times, a few minutes apart, then stops.",
+            "While it's reconnecting, downloads wait for it instead of failing, and a finished episode is never "
+            "saved anywhere else.",
+            "If it gives up, starting a download tells you it won't work and why. Admins can press Reconnect now "
+            "right there. Settings → Storage shows how it's going.",
+        ],
+    },
+    {
         "version": "2.0.1",
         "title": "Drag the rows",
         "items": [

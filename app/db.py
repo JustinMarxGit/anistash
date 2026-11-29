@@ -246,6 +246,9 @@ MIGRATIONS = [
     ("users", "external_id", "TEXT NOT NULL DEFAULT ''"),
     ("users", "avatar_tag", "TEXT NOT NULL DEFAULT ''"),
     ("users", "look", "TEXT NOT NULL DEFAULT ''"),
+    ("locations", "mount_failures", "INTEGER NOT NULL DEFAULT 0"),
+    ("locations", "mount_error", "TEXT NOT NULL DEFAULT ''"),
+    ("locations", "mount_checked", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 

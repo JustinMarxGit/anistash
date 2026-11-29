@@ -232,15 +232,51 @@ def remove_batch(batch_id: int) -> None:
         conn.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
 
 
+# Locations whose share is down while AniStash reconnects it: their episodes wait, others go ahead
+SHARE_WAIT = 30
+_paused: dict[int, float] = {}
+
+
+class _Waiting(Exception):
+    pass
+
+
 def _next_item():
+    paused = [loc for loc, until in _paused.items() if until > time.monotonic()]
+    skip = f"AND batches.location_id NOT IN ({','.join('?' * len(paused))}) " if paused else ""
     return db.query_one(
         "SELECT items.*, batches.query, batches.result_index, batches.title, batches.mode, batches.quality AS wanted_quality, "
         "batches.series_name, batches.season, batches.episode_offset, batches.location_id FROM items JOIN batches ON batches.id = items.batch_id "
-        "WHERE items.status = 'queued' ORDER BY batches.position, batches.id, items.position, items.id LIMIT 1")
+        f"WHERE items.status = 'queued' {skip}ORDER BY batches.position, batches.id, items.position, items.id LIMIT 1",
+        tuple(paused))
 
 
-def _move_into_place(outputs: list[tuple[str, str]], target_base: str) -> str:
+async def _share_ready(location) -> None:
+    """Raises unless the location's share is up, remounting it when a try is due."""
+    share = await locations.ensure(location["id"])
+    if share == "gave_up":
+        raise locations.LocationError(locations.down_message(locations.get(location["id"])))
+    if share == "waiting":
+        raise _Waiting()
+
+
+async def _wait_for_share(item_id: int, location) -> None:
+    """The share can drop during a long download: wait for it rather than lose the episode."""
+    while True:
+        try:
+            return await _share_ready(location)
+        except _Waiting:
+            _set_item(item_id, detail=f"Waiting for {location['name']} to reconnect…")
+            await asyncio.sleep(SHARE_WAIT)
+            if _cancelled(item_id):
+                raise asyncio.CancelledError()
+
+
+def _move_into_place(outputs: list[tuple[str, str]], target_base: str, location=None) -> str:
     """Moves finished files to target_base + suffix. Returns the video's final path."""
+    if location is not None and not locations.is_mounted(location):
+        # Creating the folders now would put the episode on this machine's own disk, under the empty mount point
+        raise locations.LocationError(f"{location['name']} disconnected before the episode could be moved there.")
     os.makedirs(os.path.dirname(target_base), exist_ok=True)
     video = ""
     for src, suffix in outputs:
@@ -366,8 +402,7 @@ async def _run_item(item) -> None:
 
     try:
         location = locations.get(item["location_id"])
-        if not locations.is_mounted(location):
-            raise locations.LocationError(f"{location['name']} isn't mounted. Test it under Settings → Locations.")
+        await _share_ready(location)
         dub = item["mode"] == "dub"
         index = await anicli.resolve_index(item["query"], item["result_index"], item["title"], dub)
         note = ""
@@ -375,14 +410,18 @@ async def _run_item(item) -> None:
             outputs, quality_used, note = await _download_both(item, index, workdir, on_progress, current)
         else:
             outputs, quality_used = await _download_best(item, index, dub, workdir, on_progress, current)
+        await _wait_for_share(item_id, location)
         _set_item(item_id, detail="Moving to " + location["name"] + "…", progress=100)
         naming = db.get_setting("naming")
         target = episode_path(location["path"], item["series_name"], item["season"], item["episode"], item["title"],
                               naming, item["episode_offset"])
-        video = await asyncio.to_thread(_move_into_place, outputs, str(target))
+        video = await asyncio.to_thread(_move_into_place, outputs, str(target), location)
         await asyncio.to_thread(library.add_episode, video, location["name"])
         _set_item(item_id, status="done", detail=note, dest=video, quality=quality_used, log="\n".join(log_lines))
         _after_done(item, video, location)
+    except _Waiting:
+        _paused[item["location_id"]] = time.monotonic() + SHARE_WAIT
+        _set_item(item_id, status="queued", detail=f"Waiting for {location['name']} to reconnect…")
     except asyncio.CancelledError:
         _set_item(item_id, status="cancelled", detail="")
     except (anicli.AniCliError, locations.LocationError, OSError) as exc:

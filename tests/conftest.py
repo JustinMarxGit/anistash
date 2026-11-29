@@ -33,7 +33,7 @@ def isolated(tmp_path, monkeypatch, fake_video, fake_dub_video):
     """Each test gets its own data dir and the fake ani-cli."""
     import asyncio
 
-    from app import anicli, config, db, jobs, library, recommend
+    from app import anicli, config, db, jobs, library, locations, recommend
 
     fake = HERE / "fake_ani_cli.sh"
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
@@ -53,6 +53,9 @@ def isolated(tmp_path, monkeypatch, fake_video, fake_dub_video):
     library.invalidate()  # in-memory caches would carry one test's data into the next
     recommend.forget()
     monkeypatch.setattr(jobs, "_wake", asyncio.Event())  # each asyncio.run() is a new loop
+    jobs._paused.clear()
+    locations._last_try.clear()
+    locations._locks.clear()
     db.init()
     os.makedirs(tmp_path / "media", exist_ok=True)
     yield tmp_path

@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
     db.init()
     look.migrate()
     tasks = [asyncio.create_task(job()) for job in (jobs.worker, follows.scheduler, updates.scheduler, housekeeping,
-                                                       recommend.keep_fresh)]
+                                                       recommend.keep_fresh, locations.watchdog)]
     yield
     for task in tasks:
         task.cancel()
@@ -912,8 +912,15 @@ async def enqueue(request: Request, series_name: str = Body(...), location_id: i
                   mode: str = Body("sub"), quality: str = Body("best"), entries: list[dict] = Body(...), user=MEMBER):
     async def all_episodes(entry):
         entry["episodes"] = await anicli.episodes(entry["query"], int(entry["index"]), mode == "dub")
+    share = await locations.state(location_id)
+    if share == "gave_up":
+        # 503, not 409: the page treats 409 as "finish setup first"
+        raise HTTPException(503, locations.down_message(locations.get(location_id)))
     await asyncio.gather(*(all_episodes(e) for e in entries if e.get("episodes") == "all"))
     result = jobs.enqueue(series_name, location_id, mode, quality, entries, created_by=user["id"])
+    if share == "waiting":
+        result["warning"] = (f"{locations.get(location_id)['name']} isn't connected right now. AniStash is reconnecting "
+                             "it; the episodes wait until it's back.")
     auth.audit(user["username"], "queued", f"{series_name}: {result['added']} episode(s), {mode}", client_ip(request))
     return result
 
