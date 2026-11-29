@@ -1156,3 +1156,7 @@ html.in-studio #view { transform: scale(.965); filter: blur(3px); transition: tr
   background: var(--surface-2); color: var(--muted); }
 .upload-preview img { width: 100%; height: 100%; object-fit: cover; }
 [data-upload-tile="avatar"] .upload-preview { border-radius: 50%; }
+
+/* Downloads: how fast it's going and when everything should be done */
+.speed-line { font-size: .88rem; color: var(--muted); margin: -.25rem 0 .9rem; font-variant-numeric: tabular-nums; }
+.speed-line b { color: var(--accent); font-weight: 600; }

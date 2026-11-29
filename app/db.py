@@ -160,7 +160,8 @@ DEFAULT_SETTINGS = {
     "auto_update": False,
     "auto_update_tried": ["", 0],
     "quality": "best",
-    "concurrency": 1,
+    "concurrency": "auto",   # or a fixed 1-5
+    "auto_best": 3,          # where Auto starts: the number it found fastest last time
     "naming": "server",
     "skip_existing": True,
     "media_server": "none",
@@ -249,6 +250,7 @@ MIGRATIONS = [
     ("locations", "mount_failures", "INTEGER NOT NULL DEFAULT 0"),
     ("locations", "mount_error", "TEXT NOT NULL DEFAULT ''"),
     ("locations", "mount_checked", "INTEGER NOT NULL DEFAULT 0"),
+    ("items", "bytes", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 

@@ -56,6 +56,9 @@ It runs in its own Proxmox LXC, created with one command, and works on phones as
   Never a full scan.
 - **Follow shows:** new episodes (and new seasons) download by themselves, timed around each broadcast.
 - **Download locations:** SMB or NFS shares, or local folders, added and tested from the web UI.
+- **Auto downloads at once:** measures how fast episodes arrive and runs as many at once as fills your connection
+  (up to 8), starts the biggest downloads first, and lets the next episode download while the last one converts. The
+  Downloads page shows the speed and when the whole queue should be done.
 - **Shares that fix themselves:** if your NAS share drops off, AniStash mounts it again by itself (up to 3 tries a
   few minutes apart). Downloads wait for it meanwhile, and if it gives up, anyone starting a download is told why.
 - **Multi-user:** admin, member and viewer roles, with careful security (see below). Jellyfin users can sign
@@ -122,7 +125,7 @@ The installer only sets up the container. Open `http://<container-ip>:8000` and 
 2. The admin account
 3. Download locations: your NAS share (SMB or NFS) or a local folder, each mounted and tested
 4. Jellyfin or Plex (optional): URL, API key or token, and the **anime library** to scan
-5. Download defaults: sub/dub, maximum quality, downloads at once, naming
+5. Download defaults: sub/dub, maximum quality, downloads at once (Auto, or 1 to 5), naming
 
 You can rerun it later from Settings → Tools & logs → *Run setup again*. For the same steps in a terminal, run `anistash-setup` in the container's console.
 

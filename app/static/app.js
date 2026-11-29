@@ -623,6 +623,7 @@ const TIPS = [
   ['[data-usenew]', "Create this new folder here and save downloads in it"],
   ['[data-browse]', "List the folders this NFS server shares"],
   ['[data-act="test"]', "Check this folder can be reached and written to (reconnects it if needed)"],
+  ['#speed', "How fast downloads are going right now, and when the whole queue should be done"],
   ['#share-reconnect', "Try to mount the NAS again now, then start the download if it's back"],
   ['[data-act="edit"]', "Change this download folder's settings"],
   ['[data-act="default"]', "Pick this folder automatically for new downloads"],
@@ -2202,6 +2203,7 @@ async function downloadsView() {
       <button type="button" class="${tab === "queue" ? "on" : ""}" data-tabto="queue">Queue</button>
       <button type="button" class="${tab === "following" ? "on" : ""}" data-tabto="following">Following</button>
     </div>
+    ${tab === "queue" ? `<div id="speed" class="speed-line" hidden></div>` : ""}
     <div id="queue" data-view="${tab}">${loading()}</div>`;
   for (const b of $$("[data-tabto]")) b.onclick = () => { location.hash = `#/downloads${b.dataset.tabto === "following" ? "?tab=following" : ""}`; };
   const seq = routeSeq;
@@ -2295,7 +2297,29 @@ async function renderQueue() {
     queueState = data;
     setBadge(data.counts);
   }
+  drawSpeed(data.speed);
   drawQueue();
+}
+
+function aboutTime(seconds) {
+  if (seconds < 90) return "about a minute";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `about ${minutes} min`;
+  return `about ${Math.floor(minutes / 60)} h ${minutes % 60 ? `${minutes % 60} min` : ""}`.trim();
+}
+
+// "Auto · 4 at once · 18 MB/s · everything done in about 25 min", while something downloads
+function drawSpeed(sp) {
+  const el = $("#speed");
+  if (!el) return;
+  el.hidden = !sp || !sp.downloading;
+  if (el.hidden) return;
+  el.innerHTML = [
+    sp.auto ? `<b>Auto</b>` : "",
+    `${sp.at_once} at once`,
+    sp.bytes_per_s ? `${bytes(sp.bytes_per_s)}/s` : "measuring speed…",
+    sp.eta_s ? `everything done in ${aboutTime(sp.eta_s)}` : "",
+  ].filter(Boolean).join(" · ");
 }
 
 function drawQueue() {
@@ -2697,7 +2721,10 @@ function defaultsForm(s) {
         <option value="sub" ${s.both_default !== "dub" ? "selected" : ""}>Japanese audio (with English subtitles)</option>
         <option value="dub" ${s.both_default === "dub" ? "selected" : ""}>English audio</option></select></label>
       <label class="field"><span>Quality</span>${qualitySelect(s.quality)}</label>
-      <label class="field"><span>Downloads at once</span><select name="concurrency">${[1, 2, 3, 4, 5].map((n) => `<option ${n === s.concurrency ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+      <label class="field"><span>Downloads at once</span><select name="concurrency">
+        <option value="auto" ${s.concurrency === "auto" ? "selected" : ""}>Auto: adjusts to your connection (recommended)</option>
+        ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === s.concurrency ? "selected" : ""}>${n}</option>`).join("")}</select>
+        <div class="hint">Auto keeps measuring the download speed and runs as many at once as is fastest (up to 8), starting the biggest downloads first so everything finishes soonest.</div></label>
       <label class="field"><span>File naming</span><select name="naming">
         <option value="server" ${s.naming === "server" ? "selected" : ""}>Jellyfin / Plex (Show (2013)/Season 01/Show (2013) - S01E01)</option>
         <option value="original" ${s.naming === "original" ? "selected" : ""}>ani-cli original (Show/Title Episode 1)</option></select></label>
@@ -4337,7 +4364,7 @@ async function setupView() {
           <dt>Locations</dt><dd>${locs.map((l) => `${esc(l.name)}${l.is_default ? " (default)" : ""}`).join("<br>") || "none"}</dd>
           <dt>Media server</dt><dd>${settings.media_server !== "none" ? `${serverName(settings.media_server)} at ${esc(settings.media_url)} · ${settings.media_refresh === "off" ? "scanning off" : `scans ${esc(settings.media_library_name || "nothing (no library chosen)")} when ${settings.media_refresh === "episode" ? "each episode" : "each season"} finishes`}` : "none"}</dd>
           <dt>Updates</dt><dd>${settings.auto_update ? "install automatically" : "manual (banner when available)"}</dd>
-          <dt>Defaults</dt><dd>${esc(settings.mode)} · ${esc(settings.quality)} · ${settings.concurrency} at once · ${esc(settings.naming)} naming</dd>
+          <dt>Defaults</dt><dd>${esc(settings.mode)} · ${esc(settings.quality)} · ${settings.concurrency === "auto" ? "Auto" : settings.concurrency} at once · ${esc(settings.naming)} naming</dd>
         </dl>
         <p class="muted">Tip: on your phone, use "Add to Home Screen" to open AniStash like an app.</p>`, { next: "Finish" });
       bindBack();

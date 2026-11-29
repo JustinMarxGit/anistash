@@ -929,10 +929,11 @@ async def enqueue(request: Request, series_name: str = Body(...), location_id: i
 async def queue(since: str = "", user=VIEWER):
     """The queue, or just {unchanged: true} when nothing changed since revision `since`."""
     rev = jobs.revision()
+    # The speed changes all the time, so it comes along even when the queue itself didn't change
     if since and since == rev:
-        return {"rev": rev, "unchanged": True}
+        return {"rev": rev, "unchanged": True, "speed": jobs.speed()}
     return {"rev": rev, "batches": jobs.snapshot(), "counts": jobs.counts(), "me": user["id"],
-            "admin": user["role"] == "admin"}
+            "admin": user["role"] == "admin", "speed": jobs.speed()}
 
 
 @app.get("/api/queue/summary")

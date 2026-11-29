@@ -108,10 +108,16 @@ def save_defaults(data: dict) -> dict:
             raise SetupError("Quality must be one of " + ", ".join(QUALITIES))
         values["quality"] = str(data["quality"])
     if "concurrency" in data:
-        concurrency = int(data["concurrency"])
-        if not 1 <= concurrency <= 5:
-            raise SetupError("Concurrent downloads must be 1 to 5.")
-        values["concurrency"] = concurrency
+        if data["concurrency"] == "auto":
+            values["concurrency"] = "auto"
+        else:
+            try:
+                concurrency = int(data["concurrency"])
+            except (TypeError, ValueError):
+                concurrency = 0
+            if not 1 <= concurrency <= 5:
+                raise SetupError("Downloads at once must be Auto or 1 to 5.")
+            values["concurrency"] = concurrency
     if "naming" in data:
         if data["naming"] not in NAMINGS:
             raise SetupError("Naming must be server or original.")

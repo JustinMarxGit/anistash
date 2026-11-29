@@ -13,7 +13,7 @@ import os
 import shutil
 import time
 
-from . import anicli, config, db, library, locations, mediaserver, postprocess
+from . import anicli, autotune, config, db, library, locations, mediaserver, postprocess
 from .naming import episode_path
 
 log = logging.getLogger("anistash.jobs")
@@ -22,6 +22,8 @@ ACTIVE = ("queued", "running")
 _running: dict[int, asyncio.subprocess.Process | None] = {}
 _tasks: set[asyncio.Task] = set()
 _wake = asyncio.Event()
+_phase: dict[int, str] = {}  # running item -> "download" (finding a stream, downloading) or "finishing"
+_ctl: autotune.Controller | None = None
 
 
 class QueueError(Exception):
@@ -232,6 +234,8 @@ def remove_batch(batch_id: int) -> None:
         conn.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
 
 
+TICK = 5  # seconds between speed samples
+
 # Locations whose share is down while AniStash reconnects it: their episodes wait, others go ahead
 SHARE_WAIT = 30
 _paused: dict[int, float] = {}
@@ -241,14 +245,60 @@ class _Waiting(Exception):
     pass
 
 
-def _next_item():
+def auto() -> bool:
+    return db.get_setting("concurrency") == "auto"
+
+
+def controller() -> autotune.Controller:
+    global _ctl
+    if _ctl is None:
+        _ctl = autotune.Controller(start=db.get_setting("auto_best") or 2)
+    return _ctl
+
+
+def _queued(limit: int):
     paused = [loc for loc, until in _paused.items() if until > time.monotonic()]
     skip = f"AND batches.location_id NOT IN ({','.join('?' * len(paused))}) " if paused else ""
-    return db.query_one(
+    return db.query(
         "SELECT items.*, batches.query, batches.result_index, batches.title, batches.mode, batches.quality AS wanted_quality, "
         "batches.series_name, batches.season, batches.episode_offset, batches.location_id FROM items JOIN batches ON batches.id = items.batch_id "
-        f"WHERE items.status = 'queued' {skip}ORDER BY batches.position, batches.id, items.position, items.id LIMIT 1",
-        tuple(paused))
+        f"WHERE items.status = 'queued' {skip}ORDER BY batches.position, batches.id, items.position, items.id LIMIT ?",
+        (*paused, limit))
+
+
+def _finished_sizes():
+    return db.query("SELECT items.batch_id, batches.mode, items.bytes FROM items JOIN batches ON batches.id = items.batch_id "
+                    "WHERE items.status = 'done' AND items.bytes > 0 ORDER BY items.id DESC LIMIT 300")
+
+
+def _next_item():
+    """Queue order; in Auto, the biggest job first so everything finishes soonest."""
+    if not auto():
+        rows = _queued(1)
+        return rows[0] if rows else None
+    rows = _queued(500)
+    return autotune.biggest_first(rows, autotune.estimates(rows, _finished_sizes()))
+
+
+def _set_phase(item_id: int, phase: str) -> None:
+    _phase[item_id] = phase
+    if phase == "finishing":
+        _wake.set()  # in Auto, the line is free for the next episode while this one converts and copies
+
+
+def speed() -> dict:
+    """How the downloads are going, for the line at the top of Downloads."""
+    ctl = controller()
+    rate = ctl.speed()
+    rows = db.query("SELECT items.id, items.batch_id, items.status, batches.mode FROM items "
+                    "JOIN batches ON batches.id = items.batch_id WHERE items.status IN ('queued', 'running') LIMIT 2000")
+    sizes = autotune.estimates(rows, _finished_sizes())
+    left = sum(sizes[r["id"]] if r["status"] == "queued"
+               else max(sizes[r["id"]] - autotune.downloaded(r["id"]), sizes[r["id"]] * 0.05) for r in rows)
+    downloading = sum(1 for i in _running if _phase.get(i, "download") == "download")
+    return {"auto": auto(), "at_once": ctl.n if auto() else int(db.get_setting("concurrency") or 1),
+            "downloading": downloading, "bytes_per_s": round(rate),
+            "eta_s": round(left / rate) if rate > 1024 and left else None}
 
 
 async def _share_ready(location) -> None:
@@ -314,12 +364,14 @@ async def _download_best(item, index: int, dub: bool, workdir, on_progress,
         shutil.rmtree(workdir, ignore_errors=True)
         workdir.mkdir(parents=True)
         try:
+            _set_phase(item_id, "download")
             files = await anicli.download(
                 item["query"], index, item["episode"], dub, quality, str(workdir), on_progress,
                 on_start=lambda proc: _running.__setitem__(item_id, proc),
             )
             if _cancelled(item_id):
                 raise asyncio.CancelledError()
+            _set_phase(item_id, "finishing")
             _set_item(item_id, detail=f"Checking and remuxing {label}…", progress=100)
             outputs = await asyncio.to_thread(
                 postprocess.finalize, files, str(workdir), f"{item['series_name']} S{item['season']:02d}E{item['episode']}",
@@ -384,6 +436,9 @@ async def _run_item(item) -> None:
 
     def on_progress(percent, detail, line):
         nonlocal last_write, last_log
+        got = autotune.parse_bytes(line)
+        if got:
+            autotune.feed(item_id, *got)
         log_lines.append(line)
         del log_lines[:-30]
         if time.monotonic() - last_write < 1 and percent != 100:
@@ -417,7 +472,8 @@ async def _run_item(item) -> None:
                               naming, item["episode_offset"])
         video = await asyncio.to_thread(_move_into_place, outputs, str(target), location)
         await asyncio.to_thread(library.add_episode, video, location["name"])
-        _set_item(item_id, status="done", detail=note, dest=video, quality=quality_used, log="\n".join(log_lines))
+        _set_item(item_id, status="done", detail=note, dest=video, quality=quality_used, log="\n".join(log_lines),
+                  bytes=autotune.downloaded(item_id))
         _after_done(item, video, location)
     except _Waiting:
         _paused[item["location_id"]] = time.monotonic() + SHARE_WAIT
@@ -429,12 +485,16 @@ async def _run_item(item) -> None:
             _set_item(item_id, status="cancelled", detail="")
             return
         log.warning("Episode %s of %s failed: %s", item["episode"], item["title"], exc)
+        if isinstance(exc, anicli.AniCliError) and autotune.THROTTLED.search(str(exc)) and auto():
+            controller().failed()
         _set_item(item_id, status="failed", detail="", error=str(exc), log="\n".join(log_lines))
     except Exception as exc:  # keep the worker alive whatever happens
         log.exception("Unexpected error downloading item %s", item_id)
         _set_item(item_id, status="failed", detail="", error=f"Unexpected error: {exc}")
     finally:
         _running.pop(item_id, None)
+        _phase.pop(item_id, None)
+        autotune.finish(item_id)
         shutil.rmtree(workdir, ignore_errors=True)
         _wake.set()
 
@@ -473,15 +533,33 @@ def _after_done(item, video: str | None, location) -> None:
 
 
 async def worker() -> None:
-    """Starts queued items in order, up to the configured concurrency."""
+    """Starts queued items, up to the configured number at once, or as many as Auto finds fastest."""
     db.execute("UPDATE items SET status = 'queued', detail = '' WHERE status = 'running'")
+    last_tick = 0.0
     while True:
         try:
-            concurrency = max(1, min(int(db.get_setting("concurrency") or 1), 5))
-            while len(_running) < concurrency and db.get_setting("setup_complete"):
+            ctl = controller()
+            downloading = sum(1 for i in _running if _phase.get(i, "download") == "download")
+            if time.monotonic() - last_tick >= TICK:
+                last_tick = time.monotonic()
+                # in fixed mode too, for the speed shown on Downloads
+                ctl.observe(autotune.arrived(), {i: autotune.downloaded(i) for i in _running
+                                                 if _phase.get(i, "download") == "download"})
+                if auto():
+                    ctl.tick(downloading, len(_queued(1)))
+                    if ctl.n != db.get_setting("auto_best"):
+                        db.set_settings(auto_best=ctl.n)  # where the next start begins
+            if auto():
+                # Only downloads use the line: an episode converting or copying doesn't hold a slot
+                slots, cap = ctl.n, ctl.n + autotune.FINISHING_EXTRA
+            else:
+                slots = cap = max(1, min(int(db.get_setting("concurrency") or 1), 5))
+            while downloading < slots and len(_running) < cap and db.get_setting("setup_complete"):
                 item = _next_item()
                 if not item:
                     break
+                downloading += 1
+                _phase[item["id"]] = "download"
                 _running[item["id"]] = None
                 db.execute("UPDATE items SET status = 'running' WHERE id = ?", (item["id"],))
                 task = asyncio.create_task(_run_item(item))

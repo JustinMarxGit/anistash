@@ -5,6 +5,19 @@ Newest first. Add an entry here for every release (with the VERSION bump).
 
 CHANGELOG = [
     {
+        "version": "2.2.0",
+        "title": "Auto downloads at once",
+        "items": [
+            "Settings → Downloads → Downloads at once has a new choice, Auto. It measures how fast episodes "
+            "actually arrive and runs as many at once as fills your connection (up to 8), more on a fast line, "
+            "fewer when it's busy, and backs off if the anime site starts refusing.",
+            "In Auto, an episode that's converting or being copied to your NAS no longer holds up the next "
+            "download, and the biggest downloads (like Sub + Dub) start first, so the whole queue finishes "
+            "sooner.",
+            "The Downloads page shows the speed and when everything should be done.",
+        ],
+    },
+    {
         "version": "2.1.0",
         "title": "Your NAS reconnects by itself",
         "items": [
