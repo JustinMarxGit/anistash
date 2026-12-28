@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import (anicli, anilist, auth, changelog, config, db, files, follows, jellyfin_auth, jobs, library, locations,
+from . import (anicli, anilist, auth, changelog, config, db, files, find, follows, jellyfin_auth, jobs, library, locations,
                look, mediaserver, net, recommend, setup, shows, updates)
 from .naming import base_title, number_seasons
 
@@ -556,10 +556,11 @@ async def delete_location(request: Request, location_id: int, user=ADMIN):
 
 @app.get("/api/browse/{kind}")
 async def browse(kind: str, user=VIEWER):
-    if kind not in ("trending", "seasonal"):
+    lists = {"trending": anilist.trending, "seasonal": anilist.seasonal, "week": anilist.week}
+    if kind not in lists:
         raise HTTPException(404)
     try:
-        return {"items": await (anilist.trending() if kind == "trending" else anilist.seasonal())}
+        return {"items": await lists[kind]()}
     except Exception as exc:
         log.warning("AniList %s failed: %s", kind, exc)
         return {"items": [], "error": "Couldn't reach AniList."}
@@ -852,6 +853,24 @@ async def _attempt(coro):
         return await coro
     except Exception as exc:
         return exc
+
+
+@app.get("/api/find")
+async def find_shows(q: str, site: bool = False, user=VIEWER):
+    """Shows by name, one result per show. From AniList while typing, or from the download site."""
+    if site:
+        return {"shows": await find.on_site(q)}
+    try:
+        return {"shows": await find.shows_named(q)}
+    except Exception as exc:  # busy or down: the page asks the site instead
+        log.warning("AniList search failed: %s", exc)
+        return {"shows": []}
+
+
+@app.get("/api/anime/{media_id}/episodes")
+async def anime_episodes(media_id: int, dub: bool = False, user=VIEWER):
+    """Seasons and episodes to download for an anime page."""
+    return await find.episodes_of(media_id, dub)
 
 
 @app.get("/api/meta")

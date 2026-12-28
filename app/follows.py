@@ -48,7 +48,7 @@ def to_dict(row) -> dict:
     if "location_name" not in row.keys():
         row = db.query_one(_WITH_NAMES + " WHERE follows.id = ?", (row["id"],))
     return {
-        "id": row["id"], "series_name": row["series_name"], "season": row["season"], "title": row["title"],
+        "id": row["id"], "series_name": row["series_name"], "season": row["season"], "title": row["title"], "anilist_id": row["anilist_id"],
         "mode": row["mode"], "quality": row["quality"], "location_id": row["location_id"],
         "location": row["location_name"] or "?", "new_seasons": bool(row["new_seasons"]), "status": row["status"],
         "airing_status": row["airing_status"], "next_episode": row["next_episode"],

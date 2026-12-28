@@ -15,8 +15,8 @@ HEX = re.compile(r"#[0-9a-f]{6}")
 
 CHOICES = {
     ("mode",): ("system", "light", "dark"),
-    ("font", "heading"): ("bricolage", "onest", "system", "serif", "rounded", "mono"),
-    ("font", "body"): ("onest", "bricolage", "system", "serif", "rounded", "mono"),
+    ("font", "heading"): ("mplus", "bricolage", "onest", "system", "serif", "rounded", "mono"),
+    ("font", "body"): ("mplus", "onest", "bricolage", "system", "serif", "rounded", "mono"),
     ("corners",): ("soft", "sharp", "round"),
     ("density",): ("comfortable", "compact"),
     ("posters",): ("m", "s", "l"),
@@ -46,7 +46,7 @@ CHOICES = {
     ("layout", "feature"): ("normal", "short", "tall"),
 }
 # The sections of Browse, in their default order; a layout can reorder and hide them
-SECTIONS = ("feature", "search", "genres", "best", "foryou", "trending", "seasonal")
+SECTIONS = ("feature", "best", "foryou", "trending", "genres", "seasonal")
 NUMBERS = {
     ("tint",): (0, 100),
     ("font", "size"): (90, 125),
@@ -65,13 +65,13 @@ DEFAULT = {
     "palette": {"combo": None, "colors": [], "accent": 0, "tint": -1},
     "tint": 55,
     "bg_image": {"on": False, "dim": 45, "blur": 0, "fit": "cover"},
-    "font": {"heading": "bricolage", "body": "onest", "size": 100, "weight": "heavy", "case": "normal"},
+    "font": {"heading": "mplus", "body": "mplus", "size": 100, "weight": "heavy", "case": "normal"},
     "corners": "soft",
     "density": "comfortable",
     "posters": "m",
-    "glass": True,
-    "motion": {"toggle": "fade", "page": "slide", "hover": "lift", "ambient": "grain", "celebrate": True,
-               "reduce": "system", "easing": "smooth", "enter": "rise", "press": "squish", "popups": "spring",
+    "glass": False,
+    "motion": {"toggle": "fade", "page": "fade", "hover": "lift", "ambient": "none", "celebrate": True,
+               "reduce": "system", "easing": "smooth", "enter": "none", "press": "squish", "popups": "fade",
                "burst": "petals", "speed": 100, "stagger": 40, "amount": 12},
     "style": {"shadows": "soft", "borders": "thin", "scrollbars": "normal"},
     "layout": {"width": "normal", "nav": "top", "labels": "both", "topbar": "sticky", "shelves": "row",

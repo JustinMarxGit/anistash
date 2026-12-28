@@ -126,17 +126,17 @@ const icon = (name, cls = "") => `<svg class="i ${cls}" aria-hidden="true"><use 
 const DEFAULT_LOOK = {
   mode: "system", palette: { combo: null, colors: [], accent: 0, tint: -1 }, tint: 55,
   bg_image: { on: false, dim: 45, blur: 0, fit: "cover" },
-  font: { heading: "bricolage", body: "onest", size: 100, weight: "heavy", case: "normal" },
-  corners: "soft", density: "comfortable", posters: "m", glass: true,
-  motion: { toggle: "fade", page: "slide", hover: "lift", ambient: "grain", celebrate: true, reduce: "system",
-    easing: "smooth", enter: "rise", press: "squish", popups: "spring", burst: "petals", speed: 100, stagger: 40, amount: 12 },
+  font: { heading: "mplus", body: "mplus", size: 100, weight: "heavy", case: "normal" },
+  corners: "soft", density: "comfortable", posters: "m", glass: false,
+  motion: { toggle: "fade", page: "fade", hover: "lift", ambient: "none", celebrate: true, reduce: "system",
+    easing: "smooth", enter: "none", press: "squish", popups: "fade", burst: "petals", speed: 100, stagger: 40, amount: 12 },
   style: { shadows: "soft", borders: "thin", scrollbars: "normal" },
   layout: { width: "normal", nav: "top", labels: "both", topbar: "sticky", shelves: "row", titles: "show", ranks: "show",
-    feature: "normal", order: ["feature", "search", "genres", "best", "foryou", "trending", "seasonal"], hidden: [] },
+    feature: "normal", order: ["feature", "best", "foryou", "trending", "genres", "seasonal"], hidden: [] },
   files: { background: "", logo: "", avatar: "" },
 };
 // Browse's sections, which a layout puts in any order (and hides)
-const SECTION_NAMES = { feature: "Big banner", search: "Search bar", genres: "Genres", best: "Best this season",
+const SECTION_NAMES = { feature: "On this week", genres: "Genres", best: "Best this season",
   foryou: "Picked for you", trending: "Trending now", seasonal: "This season" };
 // How things move: each easing is [settling, bouncing]
 const EASINGS = {
@@ -149,6 +149,7 @@ const EASINGS = {
 // book (348 combinations) is in /static/wada.json
 const CURATED = [164, 134, 162, 122, 151, 135, 133, 125, 157, 126, 187, 140, 230, 326, 179, 285];
 const FONTS = {
+  mplus: '"M PLUS 1", ui-sans-serif, system-ui, sans-serif',
   bricolage: '"Bricolage", ui-sans-serif, system-ui, sans-serif',
   onest: '"Onest", ui-sans-serif, system-ui, sans-serif',
   system: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
@@ -158,12 +159,12 @@ const FONTS = {
 };
 // The neutral colours each look starts from (as in app.css), before its colours are mixed in
 const BASE = {
-  light: { "--bg": "#f5f2ec", "--bg-2": "#ede8df", "--surface": "#fffdf9", "--surface-2": "#ece7dd", "--border": "#ddd6c9",
-    "--border-strong": "#c9c0b0", "--text": "#1b1915", "--muted": "#6e685d", "--accent": "#e2401f", "--accent-hover": "#c93516",
-    "--accent-text": "#fffaf5", "--accent-soft": "rgb(226 64 31 / 10%)", "--ok": "#17865a", "--ok-soft": "rgb(23 134 90 / 11%)" },
-  dark: { "--bg": "#0d0e12", "--bg-2": "#121318", "--surface": "#16181e", "--surface-2": "#1f2129", "--border": "#2a2d37",
-    "--border-strong": "#3a3e4b", "--text": "#efebe4", "--muted": "#9b9ca5", "--accent": "#ff5b3a", "--accent-hover": "#ff7556",
-    "--accent-text": "#fff", "--accent-soft": "rgb(255 91 58 / 13%)", "--ok": "#46d39a", "--ok-soft": "rgb(70 211 154 / 12%)" },
+  light: { "--bg": "#eef1f5", "--bg-2": "#e3e8ef", "--surface": "#ffffff", "--surface-2": "#e2e8f0", "--border": "#cbd4e0",
+    "--border-strong": "#8e9db3", "--text": "#14213d", "--muted": "#51607a", "--accent": "#cb3416", "--accent-hover": "#ab280e",
+    "--accent-text": "#fff", "--accent-soft": "rgb(203 52 22 / 10%)", "--ok": "#14704a", "--ok-soft": "rgb(20 112 74 / 11%)", "--mark": "#ffe04a", "--mark-text": "#14213d" },
+  dark: { "--bg": "#131c30", "--bg-2": "#18233a", "--surface": "#1c2842", "--surface-2": "#273655", "--border": "#33456a",
+    "--border-strong": "#5d7199", "--text": "#eef2f9", "--muted": "#a9b5cc", "--accent": "#ff7354", "--accent-hover": "#ff8d73",
+    "--accent-text": "#1c0f0b", "--accent-soft": "rgb(255 115 84 / 14%)", "--ok": "#5fd6a3", "--ok-soft": "rgb(95 214 163 / 13%)", "--mark": "#ffd93b", "--mark-text": "#14213d" },
 };
 // How much of the tint colour goes into each surface at full strength (light, dark)
 const TINT_MIX = { "--bg": [.2, .2], "--bg-2": [.24, .22], "--surface": [.08, .17], "--surface-2": [.22, .22],
@@ -199,6 +200,8 @@ function readableOn(hex, surface, dark) {
   for (let i = 0; i < 16 && contrast(c, surface) < 3; i++) c = mixRgb(c, dark ? [255, 255, 255] : [0, 0, 0], 0.12);
   return c;
 }
+// White or near-black, whichever reads better on a colour
+const textOn = (c) => (contrast(c, [255, 255, 255]) >= contrast(c, [10, 12, 18]) ? "#fff" : "#0a0c12");
 const wantsDark = (l) => l.mode === "dark" || (l.mode !== "light" && darkQuery.matches);
 const reduceMotion = (l) => l.motion.reduce === "always" || (l.motion.reduce !== "never" && reducedQuery.matches);
 
@@ -227,13 +230,19 @@ function lookTokens(l, dark) {
   out["--accent"] = rgbToHex(c);
   out["--accent-hover"] = rgbToHex(mixRgb(c, dark ? [255, 255, 255] : [0, 0, 0], 0.14));
   out["--accent-soft"] = `rgb(${c.map(Math.round).join(" ")} / ${dark ? 14 : 11}%)`;
-  out["--accent-text"] = contrast(c, [255, 255, 255]) >= 3 ? "#fff" : "#16130f";
+  out["--accent-text"] = textOn(c);
+  // The highlighter: the combination's next colour, with text that reads on it
+  if (colors.length > 1) {
+    const mark = hexToRgb(colors[(l.palette.accent + 1) % colors.length]);
+    out["--mark"] = rgbToHex(mark);
+    out["--mark-text"] = textOn(mark);
+  }
   return out;
 }
 
 // Shapes, spacing, fonts and the palette's colours for ambient effects (page and sandbox alike)
 function lookStyle(l) {
-  const colors = l.palette.colors.length ? l.palette.colors : ["#e2401f", "#fcb315", "#4f4086"];
+  const colors = l.palette.colors.length ? l.palette.colors : ["#cb3416", "#ffd93b", "#3c5a99"];
   const [ease, spring] = EASINGS[l.motion.easing] || EASINGS.smooth;
   return { "--display": FONTS[l.font.heading], "--body": FONTS[l.font.body],
     "--amb1": colors[0], "--amb2": colors[1] || colors[0], "--amb3": colors[2] || colors[1] || colors[0],
@@ -617,7 +626,9 @@ function modeToggle(mode) {
 // mouse, on keyboard focus, and on a long press on touch screens (where hover doesn't exist).
 
 const TIPS = [
-  ['[data-nav="browse"]', "Trending anime and what's airing this season"],
+  ['[data-nav="browse"]', "This week's episodes, the best of the season and what's trending"],
+  ['[data-day]', "Show what airs on this day"],
+  ['[data-more]', "Show everything that airs on this day"],
   ['[data-nav="search"]', "Find a show by its name"],
   ['[data-nav="downloads"]', "What's downloading, what's finished, and the shows you follow"],
   ['[data-nav="settings"]', "Your account, download folders, Jellyfin/Plex and other options"],
@@ -625,16 +636,16 @@ const TIPS = [
   ['[data-mode="dub"]', "English audio"],
   ['[data-mode="both"]', "Download both and combine them into one file, so you can switch between Japanese and English in Jellyfin or Plex"],
   ['#follow', "Download new episodes of this show by themselves, as soon as they come out"],
-  ['#all-seasons', "Tick every episode of every season, except ones you already have"],
-  ['[data-tab]', "Show this season's episodes. The count tells you how many you've ticked"],
-  ['[data-sel="all"]', "Tick every episode in this season"],
-  ['[data-sel="none"]', "Untick everything in this season"],
-  ['[data-sel="missing"]', "Tick only the episodes you don't have yet"],
-  ['#range button', "Tick the episodes you typed, for example 1-5, 8, 12-"],
-  ['#download', "Add the ticked episodes to the download queue"],
-  ['#sel-queue', "Download every episode of the shows you ticked"],
-  ['#sel-clear', "Untick everything"],
-  ['.pick', "Tick to download this together with other results, for example every season"],
+  ['#get-all', "Download every episode of every season you don't have yet. Movies and specials have their own buttons"],
+  ['[data-get]', "Download the episodes of this season you don't have yet"],
+  ['[data-open]', "Show or hide the single episodes"],
+  ['[data-range] button', "Pick the episodes you typed, for example 1-5, 8, 12-"],
+  ['.saves summary', "Change the folder, the quality or the name for this download"],
+  ['[data-choice]', "This is the one: show its episodes"],
+  ['#look-again', "Ask the download site again"],
+  ['#ask-site', "Search the site AniStash downloads from. Slower, but it has shows AniList doesn't know"],
+  ['#download', "Add the episodes you picked to the download queue"],
+  ['#sel-clear', "Forget the episodes you picked"],
   ['[data-tabto="queue"]', "What's downloading now and what has finished"],
   ['[data-tabto="following"]', "Shows that download their new episodes by themselves"],
   ['#clear', "Remove finished downloads from this list. The files stay"],
@@ -680,13 +691,9 @@ const TIPS = [
   ['[data-media]', "Which Jellyfin/Plex account is this person's, for their Picked for you"],
   ['#surprise', "Open a random anime: a good way to find something new. On Discover it keeps to the genres you picked"],
   ['#again', "Pick another random anime"],
-  ['[data-go="-1"]', "Previous show"],
-  ['[data-go="1"]', "Next show"],
-  ['.carousel-ui .dot', "Jump to this show"],
   ['.chip:not(.studio-page .chip)', "Show anime of this genre"],
   ['[data-sort="rated"]', "Best scored by fans first"],
   ['[data-sort="newest"]', "Most recently started first"],
-  ['#find', "Look this show up on the anime site to pick seasons and episodes to download"],
   ['#theme-toggle', "Switch between light and dark"],
   ['[data-set="mode"][data-value="system"]', "Follow your device: light by day, dark at night if your device does that"],
   ['.combo', "Try this combination from Sanzo Wada's book in the example"],
@@ -786,7 +793,7 @@ for (const type of ["pointerup", "pointercancel"]) document.addEventListener(typ
 
 // On a computer, sideways rows (posters, genres, seasons) can be dragged with the mouse, and glide on a
 // little when you let go. A drag doesn't also open the poster or press the button it started on
-const DRAG_ROWS = ".shelf, .chips-row, .tabs, .studio-parts";
+const DRAG_ROWS = ".shelf, .studio-parts";
 let rowDrag = null;
 document.addEventListener("pointerdown", (e) => {
   if (e.pointerType !== "mouse" || e.button !== 0) return;
@@ -873,27 +880,25 @@ function tourSteps() {
   return [
     { route: "#/", title: "Welcome to AniStash",
       text: "This quick tour shows you around. It takes about a minute, and you can skip it any time." },
-    { route: "#/", el: '[data-nav="browse"]', title: "Browse",
-      text: "What's trending and what's airing this season. Shows you already have get a green ✓ In library badge." },
+    { route: "#/", el: "#seek", title: "Search from anywhere",
+      text: "Type a show's name, in English or Japanese, and it appears while you type. Every show is there once, with all its seasons inside. On a computer, press / to jump here." },
+    { route: "#/", el: "#guide", title: "On this week",
+      text: "Which episodes air on which day, in your own time. The shows you follow are highlighted." },
     { route: "#/", el: "#langswitch", title: "English or Japanese titles",
-      text: "Switch every title between English and Japanese. Search finds a show by either name, whichever you pick." },
+      text: "Switch every title between English and Japanese." },
     { route: "#/", el: "#best", title: "Best this season",
-      text: "The best shows airing now, ranked by fan ratings from MyAnimeList, AniList and Kitsu, and by what people are watching. The number on each poster is the combined rating; hover over it to see where it comes from." },
+      text: "The best shows airing now, ranked by fan ratings from MyAnimeList, AniList and Kitsu, and by what people are watching. The number on the right is the combined rating; hover over it to see where it comes from." },
     { route: "#/", el: "#foryou, #foryou-hint", title: "Picked for you",
       text: "Shows airing now that are close to what you watch in Jellyfin or Plex, and what you have and follow, with the reason underneath. The more you watch, the better it gets." },
-    { route: "#/", el: ".poster", title: "Found something?",
-      text: "Tap a poster to see what it's about, where it fits in its story, and more shows like it. Find episodes takes you to downloading." },
+    { route: "#/", el: "#best .chart-row", title: "Found something?",
+      text: "Open a show to see what it's about, its episodes, where it fits in its story, and more like it. A green tick means it's in your library." },
     { route: "#/discover", el: "#genres", title: "Discover",
       text: "Browse every anime by genre: pick one or more, then sort by popular, top rated, trending or newest, and narrow it by type, status or year." },
     { route: "#/discover", el: "#surprise", title: "Surprise me",
       text: "Can't decide? Surprise me opens a random, well-liked anime, keeping to the genres you picked." },
-    { route: "#/search", el: "#search", title: "Search",
-      text: "Type a show's name and press Search. Tap a result to open it." },
-    { route: "#/search", el: ".segmented[aria-label=Audio]", title: "Sub, Dub or both",
-      text: "Japanese with subtitles, English audio, or Sub + Dub: one file with both languages, so you can switch in Jellyfin or Plex." },
     downloads
       ? { title: "Downloading a show",
-          text: "On a show's page, tick the episodes you want (or tap All) and press Download. Tap Follow and new episodes will download by themselves as they come out, new seasons too." }
+          text: "On a show's page, one button downloads everything you're missing, and each season has its own. Open a season to pick single episodes. Choose Sub for Japanese with subtitles, Dub for English, or Sub + Dub for both in one file. Press Follow and new episodes download by themselves as they come out." }
       : { title: "Watching", text: "Your account can browse and search. Ask an admin if you'd like to download too." },
     { route: "#/downloads", el: '[data-tabto="queue"]', title: "Downloads",
       text: "See what's downloading and what's finished. Finished episodes go straight to your NAS, and Jellyfin/Plex is told about them." },
@@ -1059,13 +1064,15 @@ async function route() {
   nav.hidden = !ready;
   document.body.style.paddingBottom = ready ? "" : "0";
   for (const a of $$("[data-nav]", nav)) {
-    const active = a.dataset.nav === (name || "browse") || (name === "show" && a.dataset.nav === "search")
-      || (name === "anime" && a.dataset.nav === "discover");
+    const active = a.dataset.nav === (name || "browse");
     a.classList.toggle("active", active);
     if (active) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
   pageTitle(PAGE_TITLES[name] ?? "");
   requestAnimationFrame(moveNavIndicator);
+  document.body.dataset.page = name || "browse";
+  seekForm.hidden = !ready;
+  if (name !== "search") { seekInput.value = ""; seekInput.blur(); }
   const lang = document.getElementById("langswitch");
   lang.hidden = !ready;
   for (const b of lang.querySelectorAll("[data-lang]")) {
@@ -1135,7 +1142,7 @@ window.addEventListener("scroll", () => document.body.classList.toggle("scrolled
 // The address after # is the page, so this link can't be an ordinary one
 document.querySelector(".skip").addEventListener("click", (e) => { e.preventDefault(); view.focus(); });
 window.addEventListener("hashchange", route);
-route();
+queueMicrotask(route);  // once this whole file has run
 
 // Login -----------------------------------------------------------------------------
 
@@ -1201,16 +1208,25 @@ function showTitle(m) {
 }
 
 function posterCard(m, k, { rank = 0 } = {}) {
-  const sub = [m.format?.replace("_", " "), m.year, m.episodes && `${m.episodes} eps`].filter(Boolean).join(" · ");
-  const score = m.rating ? `<span class="score" data-tip="${esc(ratingTip(m))}">${icon("star")}${(m.rating.combined / 10).toFixed(1)}</span>` : "";
+  const score = m.rating ? `<b class="score" data-tip="${esc(ratingTip(m))}">${(m.rating.combined / 10).toFixed(1)}</b>` : "";
   const dub = m.available?.dub ? `<span class="dubtag" data-tip="${esc(`An English dub is out: ${m.available.dub} episode${m.available.dub === 1 ? "" : "s"} so far`)}">Dub</span>` : "";
+  const facts = [score, dub, esc(m.format ? formatName(m.format) : ""), m.year].filter(Boolean).join(" · ");
   return `<a class="poster rise" style="--i:${k}" href="#/anime?id=${m.id}" data-card="${m.id}">
-      ${rank ? `<span class="rank ${rank >= 10 ? "two" : ""}" aria-hidden="true">${rank}</span>` : ""}
-      <div class="art" data-bg="${esc(m.cover || "")}">${score}${dub}<span data-lib></span></div>
-      <div class="name">${esc(showTitle(m))}</div>
-      <div class="sub">${esc(sub)}</div>
+      <div class="art" data-bg="${esc(m.cover || "")}"><span data-lib></span></div>
+      <div class="name">${rank ? `<span class="rank">${rank}</span> ` : ""}${esc(showTitle(m))}</div>
+      <div class="sub">${facts}</div>
       ${m.reason ? `<div class="reason">${esc(m.reason)}</div>` : ""}
     </a>`;
+}
+const FORMAT_NAME = { TV: "TV", TV_SHORT: "Short", MOVIE: "Movie", SPECIAL: "Special", OVA: "OVA", ONA: "Web series", MUSIC: "Music video" };
+const formatName = (f) => FORMAT_NAME[f] || f.replace("_", " ");
+
+// Best this season: a chart, best first
+function chartRow(m, k) {
+  return `<li><a class="chart-row" href="#/anime?id=${m.id}" data-card="${m.id}">
+      <span class="rank">${k + 1}</span><span class="cover" data-bg="${esc(m.cover || "")}"></span>
+      <span class="grow"><b class="name">${esc(showTitle(m))}</b><small>${esc(m.genres?.join(", ") || "")}</small><span data-lib></span></span>
+      ${m.rating ? `<b class="score" data-tip="${esc(ratingTip(m))}">${(m.rating.combined / 10).toFixed(1)}</b>` : ""}</a></li>`;
 }
 
 // "8.7": what it's made of, in plain words
@@ -1233,229 +1249,120 @@ function markLibrary(el, items) {
   });
 }
 
-// The top of Browse: the most trending shows with wide artwork, one after another on a timer.
-// Each dot fills up while its slide shows; the timer pauses while you hover, while the banner
-// is off screen or the tab is hidden, and doesn't run at all with reduced motion. Each show
-// stays 7 seconds (the dot-fill animation in app.css).
-function featureCarousel(feature, items) {
-  const slides = items.map((m, i) => ({ m, rank: i + 1 })).filter(({ m }) => m.banner).slice(0, 6);
-  if (!slides.length) slides.push({ m: items[0], rank: 1 });
-  feature.innerHTML = `
-    <div class="slides">${slides.map(({ m, rank }, i) => `
-      <div class="slide ${i ? "" : "on"}" data-i="${i}" aria-hidden="${i ? "true" : "false"}">
-        <div class="bg" data-bg="${esc(m.banner || m.cover)}"></div>
-        <div class="slide-text">
-          <span class="eyebrow">${icon("spark")} #${rank} trending</span>
-          <h1>${esc(showTitle(m))}</h1>
-          <div class="meta">${esc([m.format?.replace("_", " "), m.year, m.episodes && `${m.episodes} episodes`].filter(Boolean).join(" · "))}${(m.genres || []).length
-            ? `<span class="meta-genres"> · ${esc(m.genres.join(" · "))}</span>` : ""}</div>
-          <div class="row"><a class="btn primary" href="#/anime?id=${m.id}" ${i ? 'tabindex="-1"' : ""}>${icon("arrow")}More info</a>
-            <a class="btn glass" href="#/search?q=${encodeURIComponent(m.english || m.romaji || m.title)}" ${i ? 'tabindex="-1"' : ""}>${icon("download")}Find episodes</a>
-            <span data-card="${m.id}"><span data-lib></span></span></div>
-        </div>
-      </div>`).join("")}</div>
-    ${slides.length > 1 ? `<div class="carousel-ui">
-      <button type="button" class="fbtn" data-go="-1" aria-label="Previous show">${icon("back")}</button>
-      <div class="dots" role="tablist">${slides.map((_, i) => `<button type="button" class="dot ${i ? "" : "on"}" data-i="${i}" aria-label="Show ${i + 1} of ${slides.length}"><i></i></button>`).join("")}</div>
-      <button type="button" class="fbtn" data-go="1" aria-label="Next show">${icon("arrow")}</button>
-    </div>` : ""}`;
-
-  const els = [...feature.querySelectorAll(".slide")];
-  const dots = [...feature.querySelectorAll(".dot")];
-  const showBg = (i) => {
-    const bg = els[i]?.querySelector(".bg[data-bg]");
-    if (bg) { bg.style.backgroundImage = `url(${JSON.stringify(bg.dataset.bg)})`; bg.removeAttribute("data-bg"); }
-  };
-  let current = 0;
-  const go = (i) => {
-    current = (i + els.length) % els.length;
-    els.forEach((el, k) => {
-      el.classList.toggle("on", k === current);
-      el.setAttribute("aria-hidden", k === current ? "false" : "true");
-      for (const a of el.querySelectorAll("a")) a.tabIndex = k === current ? 0 : -1;
-    });
-    dots.forEach((d) => d.classList.remove("on"));
-    void feature.offsetWidth;  // restart the dot's timer animation
-    dots[current]?.classList.add("on");
-    showBg(current);
-    showBg((current + 1) % els.length);  // the next banner loads ahead of time
-  };
-  showBg(0);
-  showBg(1);
-  pauseOffscreen(feature);
-  if (els.length < 2) return;
-
-  feature.addEventListener("click", (e) => {
-    const step = e.target.closest("[data-go]"), dot = e.target.closest(".dot");
-    if (step) go(current + Number(step.dataset.go));
-    else if (dot) go(Number(dot.dataset.i));
+// The top of Browse: this week's broadcasts, laid out like the TV guide in a Japanese newspaper. A
+// column per day in the reader's own time, a picture for each day's biggest show, and a highlighter
+// over the shows someone here follows. On a phone, one day at a time.
+const GUIDE_ROWS = { short: 4, normal: 7, tall: 14 };
+function drawGuide(box, items, followed) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const now = Date.now() / 1000;
+  const most = GUIDE_ROWS[look.layout.feature] || 7;
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const from = new Date(today), to = new Date(today);
+    from.setDate(from.getDate() + i);
+    to.setDate(to.getDate() + i + 1);
+    const all = items.filter((m) => m.at * 1000 >= from && m.at * 1000 < to);
+    // The best known ones when a day is full, and always the ones you follow
+    const kept = new Set([...all].sort((a, b) => followed.has(b.id) - followed.has(a.id) || b.popularity - a.popularity).slice(0, most));
+    const big = [...all].sort((a, b) => b.popularity - a.popularity)[0];
+    return { from, big, more: all.filter((m) => !kept.has(m)), shows: all.filter((m) => kept.has(m)) };
   });
-  // The active dot's fill animation is the timer: when it ends, the next show slides in
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!reduced) feature.addEventListener("animationend", (e) => { if (e.animationName === "dot-fill") go(current + 1); });
-  else feature.classList.add("still");
-  const pause = (on) => feature.classList.toggle("paused", on);
-  // Reading a show pauses the timer; the arrows and dots don't, so after clicking one the new
-  // show's bar visibly starts filling. Only keyboard focus pauses (a clicked button keeps focus).
-  feature.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") pause(!e.target.closest(".carousel-ui")); });
-  feature.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") pause(false); });
-  feature.addEventListener("focusin", (e) => { if (e.target.matches(":focus-visible") && !e.target.closest(".carousel-ui")) pause(true); });
-  feature.addEventListener("focusout", () => pause(false));
-  const onVisible = () => { if (!feature.isConnected) return document.removeEventListener("visibilitychange", onVisible); feature.classList.toggle("hidden-tab", document.hidden); };
-  document.addEventListener("visibilitychange", onVisible);
-  // Swipe on phones: the banner follows your thumb, lifts and tilts like a picked-up card, and
-  // is thrown off the side when you let go fast or far enough (otherwise it springs back).
-  // The next show rises from underneath as you drag.
-  let drag = null, frame = 0;
-  const neighbour = (dir) => els[(current + dir + els.length) % els.length];
-  const lay = (dx) => {
-    const el = els[current], w = feature.clientWidth, p = Math.min(1, Math.abs(dx) / w);
-    el.style.transform = `translateX(${dx}px) rotate(${(dx / w) * 7}deg) scale(${1 - p * 0.05})`;
-    const under = dx === 0 ? null : neighbour(dx < 0 ? 1 : -1);
-    for (const n of els) {
-      if (n === el) continue;
-      n.classList.toggle("peek", n === under);
-      if (n === under) { n.style.transform = `scale(${0.9 + 0.1 * p})`; n.style.opacity = String(0.35 + 0.65 * p); }
-      else { n.style.transform = ""; n.style.opacity = ""; }
+  const time = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const slot = (m, big) => `<a class="slot ${m === big ? "big" : ""} ${m.at < now ? "aired" : ""}" href="#/anime?id=${m.id}" data-card="${m.id}">
+      ${m === big ? `<span class="slot-pic" data-bg="${esc(m.cover || m.banner || "")}"></span>` : ""}
+      <time>${time(m.at)}</time><span class="slot-what"><b class="${followed.has(m.id) ? "marked" : ""}">${esc(showTitle(m))}</b>
+      <small>Episode ${m.episode}${followed.has(m.id) ? ", following" : ""}</small></span></a>`;
+  const name = (d, i, style) => i === 0 ? "Today" : d.toLocaleDateString([], { weekday: style });
+  box.innerHTML = `
+    <div class="day-tabs" role="group" aria-label="Day">${days.map((d, i) => `<button type="button" data-day="${i}" class="${i ? "" : "on"}" aria-pressed="${!i}">
+      <span>${name(d.from, i, "short")}</span><b>${d.from.getDate()}</b></button>`).join("")}</div>
+    <div class="guide-days">${days.map((d, i) => `<section class="day ${i ? "" : "on today"} ${["sun", "", "", "", "", "", "sat"][d.from.getDay()]}" data-column="${i}">
+      <h3><span>${name(d.from, i, "long")}</span> <b>${d.from.getDate()}</b></h3>
+      ${d.shows.map((m) => slot(m, d.big)).join("") || `<p class="muted small">Nothing on this day.</p>`}
+      ${d.more.length ? `<button type="button" class="quiet" data-more="${i}">${d.more.length} more</button>` : ""}</section>`).join("")}</div>`;
+  box.onclick = (e) => {
+    const tab = e.target.closest("[data-day]"), more = e.target.closest("[data-more]");
+    if (tab) {
+      for (const b of box.querySelectorAll("[data-day]")) { b.classList.toggle("on", b === tab); b.setAttribute("aria-pressed", b === tab); }
+      for (const c of box.querySelectorAll("[data-column]")) c.classList.toggle("on", c.dataset.column === tab.dataset.day);
+    }
+    if (more) {
+      const d = days[Number(more.dataset.more)];
+      const column = more.closest(".day");
+      for (const x of column.querySelectorAll(".slot, .quiet")) x.remove();
+      column.insertAdjacentHTML("beforeend", [...d.shows, ...d.more].sort((a, b) => a.at - b.at).map((m) => slot(m, d.big)).join(""));
+      lazyImages(column);
+      column.querySelector(".slot")?.focus({ preventScroll: true });
     }
   };
-  const settle = (els_, ms, then) => setTimeout(() => {
-    feature.classList.add("instant");
-    then?.();
-    for (const n of els_) { n.style.transform = ""; n.style.transition = ""; n.style.opacity = ""; n.classList.remove("peek"); }
-    requestAnimationFrame(() => requestAnimationFrame(() => feature.classList.remove("instant")));
-    feature.classList.remove("dragging");
-    pause(false);
-  }, ms);
-
-  feature.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "mouse" || e.target.closest(".carousel-ui") || drag?.busy) return;
-    drag = { x: e.clientX, y: e.clientY, dx: 0, active: false, samples: [[e.timeStamp, e.clientX]], id: e.pointerId };
-  });
-  feature.addEventListener("pointermove", (e) => {
-    if (!drag || drag.busy || e.pointerId !== drag.id) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.active) {
-      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; }  // scrolling the page
-      if (Math.abs(dx) < 8) return;
-      drag.active = true;
-      feature.classList.add("dragging");
-      pause(true);
-      try { feature.setPointerCapture(e.pointerId); } catch { /* synthetic or already released */ }
-    }
-    drag.dx = dx;
-    drag.samples.push([e.timeStamp, e.clientX]);
-    while (drag.samples.length > 2 && e.timeStamp - drag.samples[0][0] > 100) drag.samples.shift();
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => drag && lay(drag.dx));
-  });
-  const release = (e) => {
-    if (!drag || drag.busy || (e && e.pointerId !== drag.id)) return;
-    if (!drag.active) { drag = null; return; }
-    cancelAnimationFrame(frame);
-    const { dx, samples } = drag;
-    const [t0, x0] = samples[0], [t1, x1] = samples[samples.length - 1];
-    const v = t1 > t0 ? (x1 - x0) / (t1 - t0) : 0;  // px per ms, over the last tenth of a second
-    const w = feature.clientWidth, el = els[current];
-    const thrown = Math.abs(dx) > w * 0.28 || (Math.abs(v) > 0.45 && Math.sign(v) === Math.sign(dx));
-    feature.dataset.dragged = String(Date.now());  // the tap that ended the drag isn't a click
-    drag.busy = true;
-    if (thrown) {
-      const dir = dx < 0 ? 1 : -1, under = neighbour(dir);
-      const target = -dir * w * 1.3;
-      // as fast as it was thrown, within reason
-      const ms = Math.round(Math.max(170, Math.min(420, Math.abs(target - dx) / Math.max(Math.abs(v), 1.3))));
-      el.style.transition = `transform ${ms}ms cubic-bezier(.15,.75,.35,1), opacity ${ms}ms ease-in`;
-      el.style.transform = `translateX(${target}px) rotate(${-dir * 16}deg) scale(.92)`;
-      el.style.opacity = "0.4";
-      under.classList.add("peek");
-      under.style.transition = `transform ${ms}ms cubic-bezier(.2,.8,.3,1), opacity ${ms}ms`;
-      under.style.transform = "scale(1)";
-      under.style.opacity = "1";
-      settle([el, under], ms, () => go(current + dir));
-    } else {
-      el.style.transition = "transform .5s cubic-bezier(.34,1.56,.64,1)";
-      el.style.transform = "";
-      for (const n of els) if (n.classList.contains("peek")) { n.style.transition = "transform .4s, opacity .4s"; n.style.transform = "scale(.9)"; n.style.opacity = "0"; }
-      settle(els, 500);
-    }
-    setTimeout(() => { drag = null; }, 520);
-  };
-  feature.addEventListener("pointerup", release);
-  feature.addEventListener("pointercancel", release);
-  feature.addEventListener("click", (e) => {
-    if (Date.now() - Number(feature.dataset.dragged || 0) < 400) { e.preventDefault(); e.stopPropagation(); }
-  }, true);
-}
-
-// The banner's slow zoom only runs while it's on screen
-function pauseOffscreen(el) {
-  if (!el || !("IntersectionObserver" in window)) return;
-  new IntersectionObserver(([e]) => el.classList.toggle("offscreen", !e.isIntersecting)).observe(el);
+  lazyImages(box);
 }
 
 async function browseView() {
   // Each person puts Browse's sections in their own order, and can hide any of them (Appearance → Layout)
   const sections = {
-    feature: `<section class="feature" id="feature"><div class="bg skel"></div></section>`,
-    search: `<form class="searchbar" id="quick">${icon("search", "lead")}
-      <input type="search" id="q" placeholder="Search anime by English or Japanese name" enterkeyhint="search" aria-label="Search anime"></form>`,
-    genres: `<div class="section-head"><h2>Browse by genre</h2>
-      <div class="row"><button class="small" id="surprise">${icon("dice")}<span>Surprise me</span></button>
-        ${shelfNav("genre-row").replace('class="shelf-nav"', 'class="shelf-nav always"')}</div></div>
-      <div class="chips-row" id="genre-row">${'<span class="chip skel" style="width:84px">&nbsp;</span>'.repeat(8)}</div>`,
-    best: `<div class="section-head"><h2>Best this season</h2>${shelfNav("best")}</div>
-      <p class="hint shelf-hint" id="best-sources"></p>
-      <div class="shelf ranked" id="best">${skeletonPosters(6)}</div>`,
-    foryou: `<div class="section-head"><h2>Picked for you</h2>${shelfNav("foryou")}</div>
-      <p class="hint shelf-hint" id="foryou-hint"></p>
+    feature: `<div class="section-head"><h1>On this week</h1><p class="hint">In your own time. The shows you follow are highlighted.</p></div>
+      <div class="guide" id="guide"><div class="guide-days">${'<div class="day"><div class="skel" style="height:300px"></div></div>'.repeat(7)}</div></div>`,
+    genres: `<div class="section-head"><h2>Genres</h2>
+      <button class="small" id="surprise">${icon("dice")}<span>Surprise me</span></button></div>
+      <div class="genre-list" id="genre-row"></div>`,
+    best: `<div class="section-head"><h2>Best this season</h2><p class="hint" id="best-sources"></p></div>
+      <ol class="chart" id="best">${'<li><div class="chart-row"><span class="cover skel"></span><span class="grow skel" style="height:1rem"></span></div></li>'.repeat(10)}</ol>`,
+    foryou: `<div class="section-head"><h2>Picked for you</h2>${shelfNav("foryou")}<p class="hint" id="foryou-hint"></p></div>
       <div class="shelf" id="foryou">${skeletonPosters(6)}</div>`,
     trending: `<div class="section-head"><h2>Trending now</h2>${shelfNav("trending")}</div>
-      <div class="shelf ranked" id="trending">${skeletonPosters(8)}</div>`,
-    seasonal: `<div class="section-head"><h2>This season</h2></div>
+      <div class="shelf" id="trending">${skeletonPosters(8)}</div>`,
+    seasonal: `<div class="section-head"><h2>Everything new this season</h2></div>
       <div class="posters" id="seasonal">${skeletonPosters(12)}</div>`,
   };
   const shown = look.layout.order.filter((id) => sections[id] && !look.layout.hidden.includes(id));
-  view.innerHTML = shown.map((id) => sections[id]).join("") || `<p class="muted">Every section of Browse is hidden. Show some again in Settings → Appearance.</p>`;
-  $("#quick")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const value = $("#q").value.trim();
-    if (value) location.hash = `#/search?q=${encodeURIComponent(value)}`;
-  });
-  for (const b of $$("[data-shelf]")) {
-    b.addEventListener("click", () => { const shelf = $(`#${b.dataset.for}`); shelf.scrollBy({ left: Number(b.dataset.shelf) * shelf.clientWidth * .8, behavior: "smooth" }); });
-  }
+  view.innerHTML = shown.map((id) => `<section class="block block-${id}">${sections[id]}</section>`).join("")
+    || `<p class="muted">Every section of Browse is hidden. Show some again in Settings → Appearance.</p>`;
+  bindShelves();
   $("#surprise")?.addEventListener("click", (e) => surprise(e.currentTarget));
-  genreList().then((genres) => {
+  if ($("#genre-row")) genreList().then((genres) => {
     const row = $("#genre-row");
-    if (!row) return;
-    row.innerHTML = genres.map((g) => genreChip(g)).join("");
-    scrollHints(row);
+    if (row) row.innerHTML = genres.map((g) => genreChip(g)).join("");
   });
 
   const seq = routeSeq;
-  const trending = browseList("/api/browse/trending"), seasonal = browseList("/api/browse/seasonal");
-  const best = browseList("/api/recommend/season"), forYou = browseList("/api/recommend/for-you");
+  const on = (id) => shown.includes(id);
+  const none = Promise.resolve({ items: [], sources: {} });
+  const week = on("feature") ? browseList("/api/browse/week") : none;
+  const trending = on("trending") ? browseList("/api/browse/trending") : none;
+  const seasonal = on("seasonal") ? browseList("/api/browse/seasonal") : none;
+  const best = on("best") ? browseList("/api/recommend/season") : none;
+  const forYou = on("foryou") ? browseList("/api/recommend/for-you") : none;
 
-  best.then(({ items, sources }) => {
-    const shelf = $("#best");
-    if (!shelf) return;
-    if (!items.length) { shelf.outerHTML = `<p class="muted">Couldn't reach the rating sites right now.</p>`; return; }
-    shelf.innerHTML = items.map((m, k) => posterCard(m, k, { rank: k + 1 })).join("");
-    lazyImages(shelf, shelf);
+  if (on("feature")) Promise.all([week, api("/api/follows").catch(() => ({ follows: [] }))]).then(([{ items, error }, { follows }]) => {
+    const box = $("#guide");
+    if (seq !== routeSeq || !box) return;
+    if (!items.length) { box.innerHTML = `<p class="muted">${esc(error || "Nothing airs this week.")}</p>`; return; }
+    drawGuide(box, items, new Set(follows.map((f) => f.anilist_id).filter(Boolean)));
+  }).catch((e) => { if (seq === routeSeq && $("#guide")) $("#guide").innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
+
+  if (on("best")) best.then(({ items, sources }) => {
+    const list = $("#best");
+    if (seq !== routeSeq || !list) return;
+    if (!items.length) { list.outerHTML = `<p class="muted">Couldn't reach the rating sites right now.</p>`; return; }
+    list.innerHTML = items.slice(0, 10).map(chartRow).join("");
+    lazyImages(list);
+    applyTips(list);
     const used = Object.entries(sources).filter(([, ok]) => ok).map(([k]) => SOURCE_LABEL[k]);
     const down = Object.entries(sources).filter(([, ok]) => !ok).map(([k]) => SOURCE_LABEL[k]);
     $("#best-sources").textContent = `Ranked by fan ratings and what people are watching: ${used.join(", ")}`
       + (down.length ? ` (${down.join(", ")} unavailable right now)` : "");
-  }).catch((e) => { const el = $("#best"); if (el) el.outerHTML = `<p class="muted">${esc(e.message)}</p>`; });
+  }).catch((e) => { const el = $("#best"); if (seq === routeSeq && el) el.outerHTML = `<p class="muted">${esc(e.message)}</p>`; });
 
-  forYou.then(({ items, based_on: b }) => {
+  if (on("foryou")) forYou.then(({ items, based_on: b }) => {
     const shelf = $("#foryou");
-    if (!shelf) return;
+    if (seq !== routeSeq || !shelf) return;
     if (!items.length) {
       $("#foryou-hint").textContent = b.shows
         ? "Nothing airing right now is close to your shows. Check back next season."
         : `${b.server ? `Watch a few shows in ${b.server}, or download` : "Download"} or follow a few, and AniStash will suggest similar ones that are airing now.`;
+      shelf.closest(".block").querySelector(".shelf-nav").remove();
       shelf.remove();
       return;
     }
@@ -1464,37 +1371,32 @@ async function browseView() {
       : `Airing now and close to the ${b.shows} show${b.shows === 1 ? "" : "s"} you have and follow.`;
     shelf.innerHTML = items.map((m, k) => posterCard(m, k)).join("");
     lazyImages(shelf, shelf);
-  }).catch(() => { $("#foryou")?.remove(); });
+  }).catch(() => { if (seq === routeSeq) $("#foryou")?.closest(".block").remove(); });
 
-  trending.then(({ items, error }) => {
-    const shelf = $("#trending"), feature = $("#feature");  // the banner shows what's trending too
-    if (!items.length) {
-      if (shelf) shelf.outerHTML = `<p class="muted">${esc(error || "Nothing to show.")}</p>`;
-      feature?.remove();
-      return;
-    }
-    if (feature) {
-      featureCarousel(feature, items);
-      pauseOffscreen(feature);
-    }
-    if (!shelf) return;
-    shelf.innerHTML = items.slice(0, 10).map((m, k) => posterCard(m, k, { rank: k + 1 })).join("")
-      + items.slice(10).map((m, k) => posterCard(m, k + 10)).join("");
-    lazyImages(shelf, shelf);
-  }).catch((e) => { const el = $("#trending"); if (el) el.outerHTML = `<p class="muted">${esc(e.message)}</p>`; });
+  for (const [id, list] of [["trending", trending], ["seasonal", seasonal]]) {
+    if (on(id)) list.then(({ items, error }) => {
+      const el = $(`#${id}`);
+      if (seq !== routeSeq || !el) return;
+      if (!items.length) { el.outerHTML = `<p class="muted">${esc(error || "Nothing to show.")}</p>`; return; }
+      el.innerHTML = items.map((m, k) => posterCard(m, k, { rank: id === "trending" && k < 10 ? k + 1 : 0 })).join("");
+      lazyImages(el, id === "trending" ? el : null);
+    }).catch((e) => { const el = $(`#${id}`); if (seq === routeSeq && el) el.outerHTML = `<p class="muted">${esc(e.message)}</p>`; });
+  }
 
-  seasonal.then(({ items, error }) => {
-    const el = $("#seasonal");
-    if (!el) return;
-    if (!items.length) { el.outerHTML = `<p class="muted">${esc(error || "Nothing to show.")}</p>`; return; }
-    el.innerHTML = items.map((m, k) => posterCard(m, k)).join("");
-    lazyImages(el);
-  }).catch((e) => { const el = $("#seasonal"); if (el) el.outerHTML = `<p class="muted">${esc(e.message)}</p>`; });
-
-  // One library check for both lists
+  // One library check for every list
   const lists = await Promise.all([best, trending, seasonal].map((p) => p.then((d) => d.items).catch(() => [])));
   const unique = [...new Map(lists.flat().map((m) => [m.id, m])).values()];
-  if (seq === routeSeq) markLibrary(view, unique);
+  if (seq === routeSeq && unique.length) markLibrary(view, unique);
+}
+
+// The arrows beside a sideways row of posters
+function bindShelves(root = view) {
+  for (const b of root.querySelectorAll("[data-shelf]")) {
+    b.addEventListener("click", () => {
+      const shelf = $(`#${b.dataset.for}`);
+      shelf?.scrollBy({ left: Number(b.dataset.shelf) * shelf.clientWidth * .8, behavior: "smooth" });
+    });
+  }
 }
 
 // Browse's lists are kept for 5 minutes, so going back to Browse is instant
@@ -1508,24 +1410,9 @@ function browseList(path) {
   return promise;
 }
 
-// A sideways row shows a fade (and enables its arrows) only on the side that has more to see
-function scrollHints(row) {
-  const buttons = $$(`[data-for="${row.id}"]`);
-  const update = () => {
-    const start = row.scrollLeft > 4;
-    const end = row.scrollLeft + row.clientWidth < row.scrollWidth - 4;
-    row.classList.toggle("more-before", start);
-    row.classList.toggle("more-after", end);
-    for (const b of buttons) b.disabled = b.dataset.shelf === "-1" ? !start : !end;
-  };
-  row.addEventListener("scroll", update, { passive: true });
-  window.addEventListener("resize", update);
-  update();
-}
-
 const SOURCE_LABEL = { anilist: "AniList", mal: "MyAnimeList", kitsu: "Kitsu", hianime: "hianime" };
 
-const shelfNav = (id) => `<div class="shelf-nav"><button class="small icon" data-shelf="-1" data-for="${id}" aria-label="Scroll left">${icon("back")}</button><button class="small icon" data-shelf="1" data-for="${id}" aria-label="Scroll right">${icon("arrow")}</button></div>`;
+const shelfNav = (id) => `<div class="shelf-nav"><button class="small icon ghost" data-shelf="-1" data-for="${id}" aria-label="Scroll left">${icon("back")}</button><button class="small icon ghost" data-shelf="1" data-for="${id}" aria-label="Scroll right">${icon("arrow")}</button></div>`;
 
 // Genres, Surprise me, Discover and anime pages ----------------------------------------------
 
@@ -1540,9 +1427,7 @@ async function moreLikeThis(id, name) {
     <p class="hint shelf-hint">Recommended by people who liked ${esc(name)}.</p>
     <div class="shelf" id="similar">${a.similar.map((m, k) => posterCard(m, k)).join("")}</div>`;
   lazyImages($("#similar"), $("#similar"));
-  for (const b of $$("[data-shelf]", box)) {
-    b.addEventListener("click", () => { const shelf = $("#similar"); shelf.scrollBy({ left: Number(b.dataset.shelf) * shelf.clientWidth * .8, behavior: "smooth" }); });
-  }
+  bindShelves(box);
   markLibrary(box, a.similar);
 }
 
@@ -1578,11 +1463,9 @@ async function discoverView() {
   const thisYear = new Date().getFullYear();
   view.innerHTML = `
     <div class="section-head"><h1>Discover</h1>
-      <button class="primary small" id="surprise">${icon("dice")}<span>Surprise me</span></button></div>
-    <div class="section-head" style="margin:-.5rem 0 .6rem">
-      <p class="hint" style="margin:0">Pick genres to narrow it down. Shows must have every genre you pick.</p>
-      ${shelfNav("genres").replace('class="shelf-nav"', 'class="shelf-nav always"')}</div>
-    <div class="chips-row" id="genres">${'<span class="chip skel" style="width:84px">&nbsp;</span>'.repeat(12)}</div>
+      <button class="small" id="surprise">${icon("dice")}<span>Surprise me</span></button></div>
+    <p class="hint">Pick genres to narrow it down. Shows must have every genre you pick.</p>
+    <div class="genre-list" id="genres"></div>
     <div class="discover-filters">
       <div class="segmented" role="group" aria-label="Sort">${Object.entries(SORT_LABEL).map(([k, v]) =>
         `<button type="button" data-sort="${k}" class="${state.sort === k ? "on" : ""}" aria-pressed="${state.sort === k}">${v}</button>`).join("")}</div>
@@ -1650,8 +1533,6 @@ async function discoverView() {
     const row = $("#genres");
     if (!row) return;
     row.innerHTML = genres.map((g) => genreChip(g, state.genre.includes(g), "button")).join("");
-    scrollHints(row);
-    row.querySelector(".chip.on")?.scrollIntoView({ block: "nearest", inline: "center" });
     row.addEventListener("click", (e) => {
       const chip = e.target.closest("[data-genre]");
       if (!chip) return;
@@ -1673,22 +1554,57 @@ async function discoverView() {
     $(id).addEventListener("change", (e) => { state[key] = e.target.value; apply(); });
   }
   $("#surprise").addEventListener("click", (e) => surprise(e.currentTarget, filters()));
-  for (const b of $$("[data-shelf]")) {
-    b.addEventListener("click", () => { const row = $(`#${b.dataset.for}`); row.scrollBy({ left: Number(b.dataset.shelf) * row.clientWidth * .8, behavior: "smooth" }); });
-  }
   load(true);
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const STATUS_TEXT = { RELEASING: "Airing now", FINISHED: "Finished", NOT_YET_RELEASED: "Coming soon", HIATUS: "On hiatus", CANCELLED: "Cancelled" };
 
-// One anime's page: what it is, where it fits, and more like it. "Find episodes" leads to downloading.
+// One show's page: what it is, its episodes to download, where it fits in its story, and more like it.
+// Search, Browse and Discover all lead here.
+const showSkeleton = () => `<article class="show"><div class="art skel"></div>
+  <div class="show-head"><div class="skel skel-line" style="height:2.2rem;width:60%"></div><div class="skel skel-line" style="width:35%"></div>
+    <div class="skel skel-line" style="width:85%"></div><div class="skel skel-line" style="width:80%"></div></div></article>`;
+
+function showArticle({ title, other = "", cover, banner, genres = [], description, facts = [], note = "", extra = "" }) {
+  return `
+    ${banner ? `<div class="show-banner" style="background-image:url(${esc(JSON.stringify(banner))})"></div>` : ""}
+    <article class="show">
+      <div class="art" ${cover ? `style="background-image:url(${esc(JSON.stringify(cover))})"` : ""}></div>
+      <div class="show-head">
+        <button type="button" class="quiet" id="back">${icon("back")}Back</button>
+        <h1><span id="show-title">${esc(title)}</span></h1>
+        ${other ? `<p class="muted other-name">${esc(other)}</p>` : ""}
+        ${note ? `<div class="row show-note">${note}</div>` : ""}
+        ${description ? `<p class="synopsis clamp" id="syn">${esc(description.replace(/<[^>]+>/g, "").trim())}</p>` : ""}
+        <div id="inlib"></div>
+      </div>
+      <section class="show-episodes" id="episodes" aria-label="Episodes"></section>
+      <aside class="show-facts">
+        ${facts.length ? `<dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>` : ""}
+        ${genres.length ? `<div class="genre-list">${genres.map((g) => genreChip(g)).join("")}</div>` : ""}
+      </aside>
+    </article>
+    ${extra}
+    <div class="pad-actionbar"></div>`;
+}
+
+function bindShow(titles) {
+  $("#back").addEventListener("click", () => (history.length > 1 ? history.back() : (location.hash = "#/")));
+  bindSynopsis();
+  bindShelves();
+  const seq = routeSeq;
+  libraryMatch([{ id: "me", titles: titles.filter(Boolean) }]).then((matches) => {
+    const m = matches.me;
+    if (seq !== routeSeq || !m || !$("#inlib")) return;
+    const { seasons: have, where } = librarySummary(m);
+    $("#inlib").innerHTML = `<p class="libbox">${icon("check")}<span><b>In your library</b>${where ? ` ${esc(where)}` : ""}${have ? `. ${esc(have)}` : ""}</span></p>`;
+  });
+}
+
 async function animeView() {
   const p = params(), seq = routeSeq;
-  view.innerHTML = `
-    <div class="show-hero"><div class="backdrop skel"></div>
-      <div class="hero"><div class="art skel"></div>
-        <div><div class="skel skel-line" style="height:2rem;width:70%"></div><div class="skel skel-line" style="width:40%"></div></div></div></div>`;
+  view.innerHTML = showSkeleton();
   let a;
   try { a = await api(`/api/anime/${encodeURIComponent(p.id)}`); }
   catch (e) {
@@ -1697,68 +1613,352 @@ async function animeView() {
     return;
   }
   if (seq !== routeSeq) return;  // you've gone to another page meanwhile
-  pageTitle(showTitle(a));
-  const searchName = a.english || a.romaji || a.title;
+  const title = showTitle(a);
+  pageTitle(title);
   const started = a.start?.[0] ? [a.start[1] && MONTHS[a.start[1] - 1], a.start[0]].filter(Boolean).join(" ") : "";
   const facts = [
-    ["Type", a.format?.replace("_", " ")],
-    ["Episodes", a.episodes ? `${a.episodes}${a.duration ? ` × ${a.duration} min` : ""}` : a.duration ? `${a.duration} min` : ""],
+    ["Score", a.score ? `<span data-tip="Average fan score on AniList">${(a.score / 10).toFixed(1)} out of 10</span>` : ""],
+    ["Next", a.next_episode ? `Episode ${a.next_episode.episode} ${esc(relTime(a.next_episode.airingAt))}` : ""],
     ["Status", STATUS_TEXT[a.status] || ""],
-    ["Started", started],
-    ["Studio", a.studio],
-    ["Next episode", a.next_episode ? `Episode ${a.next_episode.episode} ${relTime(a.next_episode.airingAt)}` : ""],
+    ["Type", a.format ? esc(formatName(a.format)) : ""],
+    ["Length", a.episodes ? `${a.episodes === 1 ? "" : `${a.episodes} episodes`}${a.duration ? `${a.episodes === 1 ? "" : " of "}${a.duration} min` : ""}` : a.duration ? `${a.duration} min` : ""],
+    ["Started", esc(started)],
+    ["Studio", esc(a.studio || "")],
   ].filter(([, v]) => v);
-  const random = p.random === "1";
   const again = { genre: p.genre || "", format: p.format || "", status: p.status || "" };
-  view.innerHTML = `
-    <div class="show-hero">
-      <div class="backdrop ${a.banner ? "" : "blur"}" style="background-image:url(${esc(JSON.stringify(a.banner || a.cover || ""))})"></div>
-      <button type="button" class="btn small back" id="back">${icon("back")}Back</button>
-      <div class="hero">
-        <div class="art" style="background-image:url(${esc(JSON.stringify(a.cover || ""))})"></div>
-        <div class="hero-text">
-          ${random ? `<span class="eyebrow">${icon("dice")} Surprise pick</span>` : ""}
-          <h1>${esc(showTitle(a))}</h1>
-          <div class="muted small">${esc([titleLang() === "ja" ? a.english : a.romaji, a.native].filter((x) => x && x !== showTitle(a)).join(" · "))}</div>
-          <div class="row" style="margin:.5rem 0 .2rem;gap:.5rem">
-            ${a.score ? `<span class="score-big" data-tip="Average fan score on AniList">${icon("star")}${(a.score / 10).toFixed(1)}</span>` : ""}
-            ${a.popularity ? `<span class="muted small">${a.popularity.toLocaleString()} people follow it on AniList</span>` : ""}
-          </div>
-          <div class="genres">${(a.genres || []).map((g) => genreChip(g)).join("")}</div>
-          <div id="inlib"></div>
-        </div>
-      </div>
-    </div>
-    <div class="row" style="margin-bottom:1rem">
-      <a class="btn primary" id="find" href="#/search?q=${encodeURIComponent(searchName)}">${icon("download")}Find episodes</a>
-      ${random ? `<button class="small" id="again">${icon("dice")}<span>Another surprise</span></button>` : ""}
-    </div>
-    ${a.description ? `<p class="synopsis clamp" id="syn">${esc(a.description.replace(/<[^>]+>/g, ""))}</p>` : ""}
-    ${facts.length ? `<div class="facts">${facts.map(([k, v]) => `<div><span class="muted small">${k}</span><b>${esc(v)}</b></div>`).join("")}</div>` : ""}
-    ${a.tags?.length ? `<div class="genres tags">${a.tags.map((t) => `<span class="pill">${esc(t)}</span>`).join("")}</div>` : ""}
-    ${a.relations.length ? `<div class="section-head"><h2>Same story</h2>${shelfNav("related")}</div>
-      <div class="shelf" id="related">${a.relations.map((m, k) => posterCard({ ...m, reason: m.relation }, k)).join("")}</div>` : ""}
-    <div class="section-head"><h2>More like this</h2>${a.similar.length ? shelfNav("similar") : ""}</div>
-    ${a.similar.length
-      ? `<p class="hint shelf-hint">Recommended by people who liked ${esc(showTitle(a))}.</p>
-         <div class="shelf" id="similar">${a.similar.map((m, k) => posterCard(m, k)).join("")}</div>`
-      : `<p class="muted">No recommendations yet. <a href="#/discover?genre=${encodeURIComponent((a.genres || [])[0] || "")}">Browse ${esc((a.genres || [])[0] || "similar")} anime</a> instead.</p>`}`;
-
-  $("#back").addEventListener("click", () => (history.length > 1 ? history.back() : (location.hash = "#/")));
-  bindSynopsis();
+  const first = (a.genres || [])[0] || "";
+  view.innerHTML = showArticle({
+    title, cover: a.cover, banner: a.banner, genres: a.genres || [], description: a.description, facts,
+    other: [titleLang() === "ja" ? a.english : a.romaji, a.native].filter((x) => x && x.toLowerCase() !== title.toLowerCase()).join(" · "),
+    note: p.random === "1" ? `<span>A surprise pick.</span><button class="small" id="again">${icon("dice")}<span>Another one</span></button>` : "",
+    extra: `
+      ${a.relations.length ? `<div class="section-head"><h2>Same story</h2>${shelfNav("related")}</div>
+        <div class="shelf" id="related">${a.relations.map((m, k) => posterCard({ ...m, reason: m.relation }, k)).join("")}</div>` : ""}
+      <div class="section-head"><h2>More like this</h2>${a.similar.length ? shelfNav("similar") : ""}</div>
+      ${a.similar.length ? `<div class="shelf" id="similar">${a.similar.map((m, k) => posterCard(m, k)).join("")}</div>`
+        : `<p class="muted">No recommendations yet. <a href="#/discover?genre=${encodeURIComponent(first)}">Browse ${esc(first || "similar")} anime</a> instead.</p>`}`,
+  });
+  bindShow([a.english, a.romaji, ...(a.names || [])]);
   $("#again")?.addEventListener("click", (e) => surprise(e.currentTarget, again));
   for (const id of ["related", "similar"]) if ($(`#${id}`)) lazyImages($(`#${id}`), $(`#${id}`));
-  for (const b of $$("[data-shelf]")) {
-    b.addEventListener("click", () => { const shelf = $(`#${b.dataset.for}`); shelf.scrollBy({ left: Number(b.dataset.shelf) * shelf.clientWidth * .8, behavior: "smooth" }); });
-  }
   markLibrary(view, [...a.relations, ...a.similar]);
-  libraryMatch([{ id: "me", titles: [a.english, a.romaji, ...(a.names || [])] }]).then((matches) => {
-    const m = matches.me;
-    if (!m || !$("#inlib")) return;
-    const { seasons: have, where } = librarySummary(m);
-    $("#inlib").innerHTML = `<div class="libbox">${icon("check")}<div><b>In your library</b>${where ? ` <span class="muted">${esc(where)}</span>` : ""}
-      ${have ? `<div class="small">${esc(have)}</div>` : ""}</div></div>`;
-  });
+
+  if (a.status === "NOT_YET_RELEASED") {
+    $("#episodes").innerHTML = `<h2>Episodes</h2><p class="muted">Not out yet${started ? `. It starts in ${esc(started)}` : ""}.</p>`;
+    return;
+  }
+  // The download site's entry is found by itself; one picked by hand stays in the address
+  const by = p.t ? sitePath(p) : (dub) => `/api/anime/${encodeURIComponent(p.id)}/episodes?dub=${dub}`;
+  await episodesPanel($("#episodes"), by, { title, wanted: p.t,
+    pick: (c) => { history.replaceState(null, "", `#/anime?id=${encodeURIComponent(p.id)}&q=${encodeURIComponent(c.query)}&i=${c.index}&t=${encodeURIComponent(c.title)}`); route(); } });
+}
+
+const sitePath = (p) => (dub) => `/api/show?q=${encodeURIComponent(p.q)}&i=${encodeURIComponent(p.i)}&t=${encodeURIComponent(p.t)}&dub=${dub}`;
+
+// A show the download site has but AniList doesn't (and links from older versions)
+async function showView() {
+  const p = params(), seq = routeSeq;
+  view.innerHTML = showSkeleton();
+  const first = api(sitePath(p)(wantMode() === "dub"));
+  let data;
+  try { data = await first; }
+  catch (e) {
+    if (seq !== routeSeq) return;
+    view.innerHTML = `<div class="error-box">${esc(e.message)}</div><a class="btn" href="#/search?q=${encodeURIComponent(p.q || "")}">Back to search</a>`;
+    return;
+  }
+  if (seq !== routeSeq) return;
+  const m = data.meta?.meta;
+  const title = m ? showTitle(m) || data.series_name : data.series_name;
+  pageTitle(title);
+  view.innerHTML = showArticle({ title, cover: m?.cover, banner: m?.banner, genres: (m?.genres || []).slice(0, 5), description: m?.description,
+    facts: [["Type", m?.format ? esc(formatName(m.format)) : ""], ["Started", m?.year], ["Status", STATUS_TEXT[m?.status] || ""]].filter(([, v]) => v),
+    extra: `<div id="similar-box"></div>` });
+  bindShow([data.series_name, p.t, ...(m?.names || [])]);
+  if (m?.id) moreLikeThis(m.id, title);
+  await episodesPanel($("#episodes"), sitePath(p), { title, loaded: data, wanted: p.t });
+}
+
+// The episodes of a show: every season with its own Download button, one button for all of it, and
+// single episodes for who wants them. `path(dub)` is where they come from.
+async function episodesPanel(box, path, { title, loaded = null, wanted = "", pick = null }) {
+  const seq = routeSeq;
+  const gone = () => seq !== routeSeq || !box.isConnected;
+  let mode = wantMode(), data = loaded, locs, settings, run = 0;
+  let seasons = [], picks = new Map(), existing = new Map(), open = -1, locationId, bar = null;
+
+  const looking = () => { box.innerHTML = `<h2>Episodes</h2><p class="muted looking">Looking for the episodes. This can take a few seconds.</p>
+    ${'<div class="season-row"><div class="skel skel-line" style="width:9rem;margin:0"></div></div>'.repeat(3)}`; };
+
+  const load = async () => {
+    const mine = ++run;
+    looking();
+    try {
+      [data, locs, settings] = await Promise.all([api(path(mode === "dub")), locs ? { locations: locs } : api("/api/locations"), prefs || api("/api/settings")]);
+    } catch (e) {
+      if (gone() || mine !== run) return;
+      box.innerHTML = `<h2>Episodes</h2><div class="error-box">${esc(e.message)}</div><button id="look-again">Try again</button>`;
+      $("#look-again", box).onclick = load;
+      return;
+    }
+    if (gone() || mine !== run) return;
+    locs = locs.locations;
+    draw();
+  };
+
+  // Not sure which one it is on the download site: ask, once
+  const drawChoices = () => {
+    const c = data.choices || [];
+    box.innerHTML = c.length ? `<h2>Which one is it?</h2><p class="muted">The download site has these, but none is clearly this show.</p>
+      <div class="choices">${c.map((x, i) => `<button type="button" data-choice="${i}">${esc(x.title)}</button>`).join("")}</div>`
+      : `<h2>Episodes</h2><p class="muted">Not on the download site${mode === "dub" ? " with an English dub" : " yet"}. New shows usually appear a few hours after they air.</p>
+        <button id="look-again">Look again</button>`;
+    for (const b of $$("[data-choice]", box)) b.onclick = () => pick(c[Number(b.dataset.choice)]);
+    if ($("#look-again", box)) $("#look-again", box).onclick = load;
+  };
+
+  const label = (s) => s.special ? (/movie|film|gekijou/i.test(s.title) ? "Movie" : "Special") : `Season ${s.season}${s.part > 1 ? `, part ${s.part}` : ""}`;
+  const asked = new Map();  // queued from this page, so its buttons don't offer them again
+  const toGet = (s) => s.episodes.filter((e) => !asked.get(`${mode} ${s.title}`)?.has(e) && !(settings.skip_existing && existing.get(s.title)?.has(e)));
+  const plural = (n) => `${n} episode${n === 1 ? "" : "s"}`;
+
+  const draw = () => {
+    if (!data.seasons) return drawChoices();
+    seasons = data.seasons;
+    picks = new Map(seasons.map((s) => [s.title, new Set()]));
+    existing = new Map();
+    locationId ??= locs.find((l) => l.is_default)?.id ?? locs[0]?.id;
+    // The season you came for is open when a show has a few
+    const at = seasons.findIndex((s) => s.title === (wanted || data.match));
+    open = seasons.length === 1 ? 0 : at;
+    box.innerHTML = `
+      <div class="section-head"><h2>Episodes</h2>${modeToggle(mode)}</div>
+      ${can.download() ? `<div class="get"><button class="primary" id="get-all"></button><button id="follow">Follow</button></div>
+        <details class="saves"><summary><span id="saves-text"></span> <u>Change</u></summary>
+          <div class="grid2">
+            <label class="field"><span>Folder name</span><input type="text" id="series" value="${esc(data.series_name)}"></label>
+            <label class="field"><span>Download to</span>${locationSelect(locs, locationId)}</label>
+            <label class="field"><span>Quality</span>${qualitySelect(settings.quality)}</label>
+          </div></details>`
+        : `<p class="muted">Your account can look around but not download. Ask an admin for access.</p>`}
+      <div class="seasons" id="seasons"></div>`;
+    for (const b of $$("[data-mode]", box)) b.onclick = () => switchMode(b.dataset.mode);
+    if (can.download()) {
+      bar ||= makeBar();
+      $("#get-all", box).onclick = (e) => download(e.currentTarget, new Map(seasons.filter((s) => !s.special).map((s) => [s.title, toGet(s)])));
+      $("select[name=location_id]", box)?.addEventListener("change", refreshExisting);
+      $("select[name=quality]", box).addEventListener("change", drawSaves);
+      $("#series", box).addEventListener("change", refreshExisting);
+      bindFollow();
+      drawSaves();
+      refreshExisting();
+    }
+    drawSeasons();
+    applyTips(box);
+  };
+
+  const drawSaves = () => {
+    const place = $("select[name=location_id]", box)?.selectedOptions[0]?.textContent, quality = $("select[name=quality]", box).selectedOptions[0].textContent;
+    $("#saves-text", box).innerHTML = place ? `Saves to <b>${esc(place)}</b> as <b>${esc($("#series", box).value)}</b>, ${esc(quality.toLowerCase())} quality.`.replace("available quality", "quality")
+      : "There's no folder to save to yet. An admin can add one in Settings.";
+  };
+
+  // Sub and Sub + Dub have the same episodes; only Dub has to be looked up again
+  const switchMode = (next) => {
+    if (next === mode) return;
+    const again = (next === "dub") !== (mode === "dub");
+    mode = next;
+    const [page, query] = location.hash.split("?");
+    const q = new URLSearchParams(query);
+    q.set("mode", mode);
+    history.replaceState(null, "", `${page}?${q}`);
+    if (again) load(); else draw();
+    $(`[data-mode="${mode}"]`, box)?.focus({ preventScroll: true });
+  };
+
+  const drawSeasons = () => {
+    const next = document.createElement("div");
+    next.innerHTML = seasons.map((s, i) => {
+      const have = existing.get(s.title) || new Set(), left = toGet(s), chosen = picks.get(s.title), on = i === open;
+      const state = s.error ? "Couldn't read its episodes" : !s.episodes.length ? "No episodes yet" : `${plural(s.episodes.length)}${have.size ? `, you have ${have.size === s.episodes.length ? "all of them" : have.size}` : ""}`;
+      return `<section class="season ${on ? "open" : ""}" data-key="s${i}">
+        <div class="season-row">
+          <button type="button" class="season-name" data-open="${i}" aria-expanded="${on}">${icon("arrow")}<span><b>${esc(label(s))}</b> <small>${esc(state)}</small></span></button>
+          ${can.download() && s.episodes.length ? left.length
+            ? `<button type="button" class="small" data-get="${i}" aria-label="Download ${esc(label(s))}">${icon("download")}${left.length < s.episodes.length ? `Get the other ${left.length}` : "Download"}</button>`
+            : `<span class="got">${icon("check")}${have.size === s.episodes.length ? "Have it" : "In the queue"}</span>` : ""}
+        </div>
+        ${on ? `<div class="season-body">
+          ${seasons.length > 1 || s.special ? `<p class="muted small">${esc(s.title)}</p>` : ""}
+          ${s.error ? `<div class="error-box">${esc(s.error)}</div>` : ""}
+          ${s.episodes.length ? `<div class="episodes">${s.episodes.map((e) => `
+            <label class="ep ${chosen.has(e) ? "on" : ""} ${have.has(e) ? "have" : ""}" data-key="e${esc(e)}" ${have.has(e) ? 'data-tip="You already have this one"' : ""}>
+              <input type="checkbox" value="${esc(e)}" ${chosen.has(e) ? "checked" : ""} ${can.download() ? "" : "disabled"} aria-label="Episode ${esc(e)}${have.has(e) ? ", you have it" : ""}">${esc(e)}</label>`).join("")}</div>` : ""}
+          ${can.download() && s.episodes.length ? `<div class="season-tools">
+            ${s.episodes.length > 12 ? `<form class="row" data-range="${i}"><input type="text" name="range" placeholder="1-5, 8, 12-" aria-label="Pick a range of episodes"><button class="small" type="submit">Pick range</button></form>` : ""}
+            <details class="more"><summary>Numbering</summary>
+              <div class="grid2 always">
+                <label class="field"><span>Save as season</span><input type="number" min="0" max="99" data-season="${i}" value="${s.season}"></label>
+                <label class="field"><span>Start after episode</span><input type="number" min="0" data-offset="${i}" value="${s.offset}"></label></div>
+              <p class="hint">Episode 1 is saved as S${String(s.season).padStart(2, "0")}E${String(s.offset + 1).padStart(2, "0")}. Jellyfin and Plex use these numbers, and they're normally right.</p></details></div>` : ""}
+        </div>` : ""}
+      </section>`;
+    }).join("");
+    applyTips(next);
+    morphChildren($("#seasons", box), next);  // patched, so what you pressed keeps the focus
+    for (const c of $$(".ep input", box)) c.checked = picks.get(seasons[open]?.title)?.has(c.value) || false;
+    const all = seasons.filter((s) => !s.special).reduce((n, s) => n + toGet(s).length, 0);
+    const some = asked.size || [...existing.values()].some((x) => x.size), get = $("#get-all", box);
+    if (get) {
+      get.innerHTML = all ? `${icon("download")}${some ? `Download the ${all} you're missing` : all === 1 ? "Download" : `Download all ${all}<span class="wide"> episodes</span>`}` : `${icon("check")}${asked.size ? "All in the queue" : "You have every episode"}`;
+      get.disabled = !all || !locationId;
+      get.hidden = !seasons.some((s) => !s.special);
+    }
+    drawBar();
+  };
+
+  // Rows are redrawn often, so their clicks are handled here, once
+  box.onclick = (e) => {
+    const toggle = e.target.closest("[data-open]"), get = e.target.closest("[data-get]");
+    if (toggle) { const i = Number(toggle.dataset.open); open = open === i ? -1 : i; drawSeasons(); }
+    if (get) { const s = seasons[Number(get.dataset.get)]; download(get, new Map([[s.title, toGet(s)]])); }
+  };
+  box.onchange = (e) => {
+    const t = e.target;
+    if (t.matches(".ep input")) { const set = picks.get(seasons[open].title); t.checked ? set.add(t.value) : set.delete(t.value); drawSeasons(); }
+    if (t.dataset.season) { seasons[Number(t.dataset.season)].season = Number(t.value); refreshExisting(); }
+    if (t.dataset.offset) { seasons[Number(t.dataset.offset)].offset = Number(t.value || 0); refreshExisting(); }
+  };
+  box.onsubmit = (e) => {
+    if (!e.target.dataset.range) return;
+    e.preventDefault();
+    const s = seasons[Number(e.target.dataset.range)];
+    try { for (const x of parseRange(e.target.range.value, s.episodes)) picks.get(s.title).add(x); drawSeasons(); }
+    catch (err) { toast(err.message, true); }
+  };
+
+  // Which episodes are in the folder already
+  const refreshExisting = async () => {
+    const select = $("select[name=location_id]", box);
+    drawSaves();
+    if (!select) return;
+    locationId = Number(select.value);
+    try {
+      const r = await api("/api/existing", { method: "POST", body: { location_id: locationId, series_name: $("#series", box).value,
+        entries: seasons.map((s) => ({ title: s.title, season: s.season, offset: s.offset, episodes: s.episodes })) } });
+      if (gone()) return;
+      existing = new Map(Object.entries(r.existing).map(([t, eps]) => [t, new Set(eps)]));
+    } catch { /* the marks are a nicety */ }
+    if (!gone()) drawSeasons();
+  };
+
+  const download = async (button, chosen) => {
+    const entries = seasons.filter((s) => chosen.get(s.title)?.length).map((s) => ({ query: s.query, index: s.index, title: s.title,
+      season: s.season, offset: s.offset, episodes: chosen.get(s.title) }));
+    if (!entries.length) return;
+    try {
+      const r = await busy(button, () => queueDownload({ series_name: $("#series", box).value, location_id: locationId, mode,
+        quality: $("select[name=quality]", box).value, entries }));
+      if (!r) return;
+      queuedToast(r);
+      if (gone()) return;
+      for (const e of entries) {
+        picks.get(e.title)?.clear();
+        const key = `${mode} ${e.title}`;
+        asked.set(key, new Set([...(asked.get(key) || []), ...e.episodes]));
+      }
+      drawSeasons();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  // Shown once you pick single episodes
+  const makeBar = () => {
+    const el = document.createElement("div");
+    el.className = "actionbar";
+    el.hidden = true;
+    el.innerHTML = `<div class="summary"><b id="pick-count"></b> <span class="muted" id="pick-detail"></span></div>
+      <button class="ghost" id="sel-clear">Clear</button><button class="primary" id="download">Download</button>`;
+    document.body.append(el);
+    el.querySelector("#sel-clear").onclick = () => { for (const set of picks.values()) set.clear(); drawSeasons(); };
+    el.querySelector("#download").onclick = (e) => download(e.currentTarget,
+      new Map(seasons.map((s) => [s.title, s.episodes.filter((x) => picks.get(s.title).has(x))])));
+    applyTips(el);
+    return el;
+  };
+  const drawBar = () => {
+    if (!bar) return;
+    const chosen = seasons.filter((s) => picks.get(s.title).size), total = chosen.reduce((n, s) => n + picks.get(s.title).size, 0);
+    bar.hidden = !total;
+    bar.querySelector("#pick-count").textContent = plural(total);
+    bar.querySelector("#pick-detail").textContent = chosen.map(label).join(" and ");
+    bar.querySelector("#download").disabled = !locationId;
+  };
+
+  // Follow: new episodes download by themselves. A highlighter goes over the title, like in the guide
+  const markFollowed = async () => {
+    const { follows } = await api("/api/follows").catch(() => ({ follows: [] }));
+    const button = $("#follow", box);
+    if (gone() || !button) return;
+    const mine = follows.some((f) => f.mode === mode && seasons.some((x) => x.title === f.title));
+    button.textContent = mine ? "Following" : "Follow";
+    button.classList.toggle("following", mine);
+    button.dataset.tip = mine ? "New episodes of this show download by themselves. Press to manage it under Downloads → Following"
+      : "Download new episodes of this show by themselves, as soon as they come out";
+    $("#show-title")?.classList.toggle("marked", mine);
+  };
+  const bindFollow = () => {
+    $("#follow", box).onclick = (e) => {
+      if (e.currentTarget.classList.contains("following")) { location.hash = "#/downloads?tab=following"; return; }
+      followSheet();
+    };
+    markFollowed();
+  };
+  const followSheet = () => {
+    const regular = seasons.filter((x) => !x.special);
+    const latest = regular[regular.length - 1] || seasons[seasons.length - 1];
+    const sh = sheet(`
+      <h2>Follow ${esc(title)}</h2>
+      <p class="muted">AniStash checks for new episodes around each broadcast and downloads them as soon as they're on the site.</p>
+      <form id="followform">
+        ${seasons.length > 1 ? `<label class="field"><span>Season to follow</span><select name="season">${seasons.map((x, k) =>
+          `<option value="${k}" ${x === latest ? "selected" : ""}>${esc(label(x))}: ${esc(x.title)}</option>`).join("")}</select></label>` : ""}
+        <fieldset><legend>Episodes that are already out</legend>
+          <label class="check"><input type="radio" name="backfill" value="all" checked> Download everything I'm missing</label>
+          <label class="check"><input type="radio" name="backfill" value="season"> Only what I'm missing from the season I follow</label>
+          <label class="check"><input type="radio" name="backfill" value="none"> Skip them, only new episodes from now on</label></fieldset>
+        <label class="check"><input type="checkbox" name="new_seasons" checked> Also follow new seasons when they come out</label>
+        <p class="hint">${$("#saves-text", box).innerHTML} ${esc(MODE_LABEL[mode][0].toUpperCase() + MODE_LABEL[mode].slice(1))}.</p>
+        <div class="row end"><button type="button" class="ghost" data-close>Cancel</button><button class="primary" type="submit">Follow</button></div>
+      </form>`);
+    sh.querySelector("[data-close]").onclick = () => sh.remove();
+    sh.querySelector("#followform").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const backfill = ev.target.querySelector("input[name=backfill]:checked").value;
+      const chosen = seasons[Number(ev.target.season?.value ?? seasons.indexOf(latest))];
+      const common = { series_name: $("#series", box).value, location_id: locationId, mode, quality: $("select[name=quality]", box).value };
+      try {
+        await busy(ev.submitter, async () => {
+          await api("/api/follows", { method: "POST", body: { ...common, new_seasons: ev.target.new_seasons.checked, only_new: backfill === "none",
+            entry: { query: chosen.query, index: chosen.index, title: chosen.title, season: chosen.season, offset: chosen.offset } } });
+          if (backfill === "all") {
+            // The followed season catches up by itself; queue the other seasons now
+            const others = seasons.filter((x) => x !== chosen && !x.special && x.episodes.length).map((x) => ({
+              query: x.query, index: x.index, title: x.title, season: x.season, offset: x.offset, episodes: x.episodes }));
+            const r = others.length && await queueDownload({ ...common, entries: others });
+            if (r) queuedToast(r);
+          }
+        });
+        sh.remove();
+        toast(`Following ${title}. New episodes download by themselves.`);
+        markFollowed();
+      } catch (err) { toast(err.message, true); }
+    });
+  };
+
+  if (!loaded) return load();
+  try { [{ locations: locs }, settings] = await Promise.all([api("/api/locations"), prefs || api("/api/settings")]); }
+  catch (e) { if (!gone()) box.innerHTML = `<div class="error-box">${esc(e.message)}</div>`; return; }
+  if (!gone()) draw();
 }
 
 // A long synopsis is cut to three lines, with a button for the rest
@@ -1777,155 +1977,122 @@ function bindSynopsis() {
 }
 
 // Search -------------------------------------------------------------------------------
+// The field in the top bar is the search: results appear while you type, one per show. AniList answers
+// first; the download site is only asked when it's needed (it's slower, but knows half-typed names).
 
-async function searchView() {
-  const q = params().q || "";
-  const mode = wantMode();
-  const dub = mode === "dub";  // the episode lists for "both" come from the sub
-  view.innerHTML = `
-    <form class="searchbar" id="search">${icon("search", "lead")}
-      <input type="search" name="q" value="${esc(q)}" placeholder="English or Japanese name" enterkeyhint="search" aria-label="Search anime" ${q ? "" : "autofocus"}>
-      <button class="primary" type="submit">Search</button>
-    </form>
-    <div class="row" style="margin-bottom:1rem">
-      ${modeToggle(mode)}
-      <span class="muted small" style="flex-basis:100%">${can.download() ? "Tick several results to queue them together, e.g. every season." : ""}</span>
-    </div>
-    <div id="results">${q ? `<div class="results">${Array.from({ length: 6 }, (_, k) => `<div class="result rise" style="--i:${k}"><div class="thumb skel" style="height:110px"></div><div class="body"><div class="skel skel-line" style="width:70%"></div><div class="skel skel-line" style="width:40%"></div></div></div>`).join("")}</div>` : ""}</div>`;
-  $("#search").addEventListener("submit", (e) => {
+const seekForm = document.getElementById("seek"), seekInput = seekForm.querySelector("input");
+let seekTimer = null, seekRun = 0, seekShown = null;
+
+seekInput.addEventListener("input", () => { clearTimeout(seekTimer); seekTimer = setTimeout(seek, 220); });
+seekForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  clearTimeout(seekTimer);
+  seek();
+  if (window.matchMedia("(hover: none)").matches) seekInput.blur();  // puts the phone's keyboard away
+});
+function seek() {
+  const q = seekInput.value.trim(), here = /^#\/search/.test(location.hash);
+  const address = `#/search${q ? `?q=${encodeURIComponent(q)}` : ""}`;
+  if (!here) { if (q) location.hash = address; return; }
+  history.replaceState(null, "", address);
+  drawSearch(q);
+}
+// "/" jumps to the search from anywhere; the arrow keys go through the results
+document.addEventListener("keydown", (e) => {
+  if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !seekForm.hidden && !e.target.closest?.("input, textarea, select, [contenteditable]")
+      && !document.querySelector(".sheet-backdrop, .studio-world, .tour")) {
     e.preventDefault();
-    const value = e.target.q.value.trim();
-    if (value) location.hash = `#/search?q=${encodeURIComponent(value)}${modeParam(mode)}`;
-  });
-  for (const b of $$("[data-mode]")) {
-    b.addEventListener("click", () => { location.hash = `#/search?q=${encodeURIComponent(q)}${modeParam(b.dataset.mode)}`; });
-  }
-  if (!q) return;
-  pageTitle(`“${q}”`);
-
-  const seq = routeSeq;
-  let results, alsoSearched = [];
-  try {
-    ({ results, also_searched: alsoSearched = [] } = await api(`/api/search?q=${encodeURIComponent(q)}&dub=${dub}`));
-  } catch (e) {
-    if (seq === routeSeq) $("#results").innerHTML = `<div class="error-box">${esc(e.message)}</div>`;
+    seekInput.focus();
+    seekInput.select();
     return;
   }
-  if (seq !== routeSeq) return;  // you've gone to another page meanwhile
-  if (!results.length) { $("#results").innerHTML = `<p class="muted">No results for “${esc(q)}”.</p>`; return; }
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const hits = $$("#results .hit"), at = hits.indexOf(document.activeElement);
+  if (!hits.length || (at < 0 && document.activeElement !== seekInput)) return;
+  e.preventDefault();
+  (hits[at + (e.key === "ArrowDown" ? 1 : -1)] || (at <= 0 ? seekInput : hits[at])).focus();
+});
 
-  const selected = new Set();
-  $("#results").innerHTML = (alsoSearched.length ? `<p class="muted small">Also searched for ${alsoSearched.map((x) => `“${esc(x)}”`).join(" and ")}, its other name${alsoSearched.length > 1 ? "s" : ""}.</p>` : "")
-    + `<div class="results">${results.map((r, k) => `
-    <div class="result rise" style="--i:${k}" data-key="${r.key}">
-      <div class="thumb" data-title="${esc(r.title)}"></div>
-      <a class="body" href="#/show?q=${encodeURIComponent(r.query || q)}&i=${r.index}&t=${encodeURIComponent(r.title)}${modeParam(mode)}">
-        <span class="title" data-name>${esc(r.title)}</span>
-        <span class="meta" data-alt></span>
-        <span class="meta" data-meta>${r.title_known ? "" : "Only result"}</span>
-        <span data-lib></span>
-      </a>
-      ${can.download() ? `<label class="pick" aria-label="Select ${esc(r.title)}"><input type="checkbox" value="${r.key}"></label>` : ""}
-    </div>`).join("")}</div>`;
-
-  libraryMatch(results.map((r) => ({ id: r.key, titles: [r.title] }))).then((matches) => {
-    for (const [key, m] of Object.entries(matches)) {
-      const slot = $(`.result[data-key="${key}"] [data-lib]`);
-      if (slot) slot.outerHTML = libraryBadge(m);
-    }
-  });
-
-  for (const thumb of $$(".thumb[data-title]")) {
-    fetchMeta(thumb.dataset.title).then((m) => {
-      if (!m) return;
-      thumb.style.backgroundImage = `url(${JSON.stringify(m.thumb || m.cover)})`;
-      const row = thumb.parentElement;
-      // Show the title in the chosen language, with the other one underneath
-      const site = thumb.dataset.title;
-      const preferred = showTitle(m);
-      const other = titleLang() === "ja" ? (m.english || site) : m.romaji;
-      if (preferred && preferred !== site && titleLang() === "ja") row.querySelector("[data-name]").textContent = preferred;
-      const shown = row.querySelector("[data-name]").textContent;
-      if (other && other.toLowerCase() !== shown.toLowerCase()) row.querySelector("[data-alt]").textContent = other;
-      row.querySelector("[data-meta]").textContent = [m.format?.replace("_", " "), m.year, m.episodes && `${m.episodes} eps`, m.score && `${m.score}%`].filter(Boolean).join(" · ");
-    });
-  }
-
-  const bar = document.createElement("div");
-  bar.className = "actionbar";
-  bar.hidden = true;
-  bar.innerHTML = `<div class="summary"><b id="sel-count"></b><span class="muted">All episodes of each</span></div>
-    <button class="ghost" id="sel-clear">Clear</button><button class="primary" id="sel-queue">Queue…</button>`;
-  document.body.append(bar);
-  const update = () => {
-    bar.hidden = selected.size === 0;
-    bar.querySelector("#sel-count").textContent = `${selected.size} selected`;
-    for (const el of $$(".result")) el.classList.toggle("selected", selected.has(el.dataset.key));
-  };
-  for (const box of $$(".pick input")) {
-    box.addEventListener("change", () => { box.checked ? selected.add(box.value) : selected.delete(box.value); update(); });
-  }
-  bar.querySelector("#sel-clear").addEventListener("click", () => { selected.clear(); $$(".pick input").forEach((b) => (b.checked = false)); update(); });
-  bar.querySelector("#sel-queue").addEventListener("click", () => {
-    const picked = results.filter((r) => selected.has(r.key)).map((r) => ({ query: r.query || q, index: r.index, title: r.title }));
-    queueSheet(picked, mode);
-  });
+function searchView() {
+  const q = params().q || "";
+  view.innerHTML = `<h1 class="sr-only">Search</h1><div id="results" aria-live="polite"></div>`;
+  if (seekInput.value.trim() !== q) seekInput.value = q;
+  if (!q || document.activeElement === document.body) seekInput.focus({ preventScroll: true });
+  seekShown = null;
+  drawSearch(q);
 }
 
-async function queueSheet(picked, mode) {
-  const dub = mode === "dub";
-  const s = sheet(loading("Reading episode lists…"));
-  const box = s.querySelector(".sheet");
-  let planned, locs, settings;
-  try {
-    [planned, locs, settings] = await Promise.all([
-      api("/api/plan", { method: "POST", body: { entries: picked, dub } }),
-      api("/api/locations"),
-      prefs || api("/api/settings"),
-    ]);
-  } catch (e) {
-    box.innerHTML = `<div class="error-box">${esc(e.message)}</div><button class="block" data-close>Close</button>`;
-    box.querySelector("[data-close]").onclick = () => s.remove();
+function hitRow(m) {
+  const other = titleLang() === "ja" ? m.english : m.romaji;
+  const years = (m.years || []).length ? (m.years[0] === m.years[1] ? String(m.years[0]) : `${m.years[0]} to ${m.years[1]}`) : "";
+  const count = (n, one) => n > 0 && `${n} ${one}${n === 1 ? "" : "s"}`;
+  const what = m.seasons + m.movies > 1 ? [count(m.seasons, "season"), count(m.movies, "movie")] : [m.format && formatName(m.format)];
+  const name = showTitle(m);
+  return `<a class="hit" ${m.id ? `data-card="${m.id}" href="#/anime?id=${m.id}"`
+      : `href="#/show?q=${encodeURIComponent(m.site.query)}&i=${m.site.index}&t=${encodeURIComponent(m.site.title)}"`}>
+    <span class="cover" data-bg="${esc(m.cover || "")}"></span>
+    <span class="hit-text"><b class="name">${esc(name)}</b>
+      ${other && other.toLowerCase() !== name.toLowerCase() ? `<span class="muted other-name">${esc(other)}</span>` : ""}
+      <span class="hit-facts">${esc([...what, years].filter(Boolean).join(", "))}</span>
+      ${m.genres?.length ? `<span class="muted hit-genres">${esc(m.genres.join(", "))}</span>` : ""}
+      ${m.about ? `<span class="hit-about">${esc(m.about)}</span>` : ""}<span data-lib></span></span></a>`;
+}
+
+async function drawSearch(q) {
+  const box = $("#results");
+  if (!box || q === seekShown) return;
+  seekShown = q;
+  const run = ++seekRun, stale = () => run !== seekRun || !box.isConnected;
+  pageTitle(q ? `“${q}”` : "Search");
+  if (q.length < 2) {
+    box.innerHTML = `<h2>Popular right now</h2><div class="hits even"></div>`;
+    const { items } = await browseList("/api/browse/trending").catch(() => ({ items: [] }));
+    if (!stale()) showHits(box.querySelector(".hits"), items.slice(0, 8));
     return;
   }
-  box.innerHTML = `
-    <h2>Queue ${planned.entries.length} ${planned.entries.length === 1 ? "entry" : "entries"}</h2>
-    <form id="qform">
-      <label class="field"><span>Series folder name</span><input type="text" name="series_name" value="${esc(planned.series_name)}" required>
-        <div class="hint">All seasons go in this folder so Jellyfin/Plex show them as one series. Keep the (year): it helps them match the show.</div></label>
-      <div class="grid2">
-        <label class="field"><span>Download to</span>${locationSelect(locs.locations)}</label>
-        <label class="field"><span>Quality</span>${qualitySelect(settings.quality)}</label>
-      </div>
-      ${planned.entries.map((e, i) => `
-        <div class="card" style="padding:12px">
-          <b>${esc(e.title)}</b>
-          <div class="muted small">${e.error ? esc(e.error) : `${e.episodes.length} episodes`}${e.special ? " · special" : ""}</div>
-          <div class="row" style="margin-top:.5rem">
-            <label class="field grow" style="margin:0"><span>Season</span><input type="number" min="0" max="99" name="season-${i}" value="${e.season}"></label>
-            <label class="field grow" style="margin:0"><span>Episode offset</span><input type="number" min="0" name="offset-${i}" value="${e.offset}"></label>
-          </div>
-        </div>`).join("")}
-      <p class="hint">Offset continues numbering for later parts of a season (offset 12 makes episode 1 → E13).</p>
-      <div class="row end"><button type="button" class="ghost" data-close>Cancel</button><button class="primary" type="submit">Add to queue</button></div>
-    </form>`;
-  box.querySelector("[data-close]").onclick = () => s.remove();
-  box.querySelector("#qform").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const f = formData(ev.target);
-    const entries = planned.entries.map((e, i) => ({
-      query: e.query, index: e.index, title: e.title, episodes: e.episodes,
-      season: Number(f[`season-${i}`]), offset: Number(f[`offset-${i}`] || 0),
-    })).filter((e) => e.episodes.length);
-    try {
-      const r = await busy(ev.submitter, () => queueDownload({
-        series_name: f.series_name, location_id: Number(f.location_id), mode, quality: f.quality, entries,
-      }));
-      if (!r) return;
-      s.remove();
-      queuedToast(r);
-    } catch (e) { toast(e.message, true); }
-  });
+  // What's there stays (dimmed) until the new results are in, so the page doesn't jump while you type
+  box.classList.add("waiting");
+  if (!box.querySelector(".hits") || box.querySelector(".hits.even")) box.innerHTML = `<div class="hits">${'<div class="hit"><span class="cover skel"></span><span class="hit-text"><span class="skel skel-line" style="width:60%"></span><span class="skel skel-line" style="width:35%"></span></span></div>'.repeat(5)}</div>`;
+  let shows = [], failed = "";
+  try { ({ shows } = await api(`/api/find?q=${encodeURIComponent(q)}`)); }
+  catch (e) { failed = e.message; }
+  if (stale()) return;
+  if (shows.length) {
+    box.classList.remove("waiting");
+    box.innerHTML = `<div class="hits"></div><p class="hint">Not here? <button type="button" class="quiet" id="ask-site">Look on the download site</button></p>`;
+    showHits(box.querySelector(".hits"), shows);
+    $("#ask-site").onclick = () => fromSite(box, q, stale);
+    applyTips(box);
+    return;
+  }
+  // Nothing by that name (yet): once you stop typing, ask the download site
+  box.classList.remove("waiting");
+  box.innerHTML = `<p class="muted looking">${failed ? esc(failed) : `Checking the download site for “${esc(q)}”…`}</p>`;
+  await new Promise((r) => setTimeout(r, 700));
+  if (!stale()) await fromSite(box, q, stale);
+}
+
+async function fromSite(box, q, stale) {
+  box.innerHTML = `<p class="muted looking">Checking the download site for “${esc(q)}”…</p>`;
+  try {
+    const { shows } = await api(`/api/find?q=${encodeURIComponent(q)}&site=true`);
+    if (stale()) return;
+    if (shows.length) { box.innerHTML = `<div class="hits"></div>`; return showHits(box.querySelector(".hits"), shows); }
+  } catch (e) {
+    if (stale()) return;
+    if (!/no results/i.test(e.message)) {
+      box.innerHTML = `<div class="error-box">${esc(e.message)}</div><button id="look-again">Try again</button>`;
+      $("#look-again").onclick = () => fromSite(box, q, stale);
+      return;
+    }
+  }
+  box.innerHTML = `<h2>Nothing called “${esc(q)}”</h2><p class="muted">Check the spelling, or try its other name: English and Japanese both work.</p>`;
+}
+
+function showHits(list, shows) {
+  list.innerHTML = shows.map(hitRow).join("");
+  lazyImages(list);
+  markLibrary(list, shows.filter((m) => m.id));
 }
 
 function queuedToast(r) {
@@ -1983,286 +2150,6 @@ function locationSelect(locs, selectedId) {
 function qualitySelect(current) {
   const options = [["best", "Highest available"], ["1080", "Up to 1080p"], ["720", "Up to 720p"], ["480", "Up to 480p"], ["360", "Up to 360p"], ["worst", "Smallest"]];
   return `<select name="quality">${options.map(([v, l]) => `<option value="${v}" ${v === String(current) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
-}
-
-// Show page ------------------------------------------------------------------------------
-
-async function showView() {
-  const p = params(), seq = routeSeq;
-  const mode = wantMode();
-  const dub = mode === "dub";
-  view.innerHTML = `
-    <div class="show-hero"><div class="backdrop skel"></div>
-      <div class="hero"><div class="art skel"></div>
-        <div><div class="skel skel-line" style="height:2rem;width:70%"></div><div class="skel skel-line" style="width:40%"></div>
-          <p class="muted small" style="margin-top:1rem">Finding seasons and episodes… this can take a few seconds.</p></div></div></div>
-    <div class="tabs">${'<div class="tab skel" style="width:120px"></div>'.repeat(3)}</div>`;
-  let data, locs, settings;
-  try {
-    [data, locs, settings] = await Promise.all([
-      api(`/api/show?q=${encodeURIComponent(p.q)}&i=${p.i}&t=${encodeURIComponent(p.t)}&dub=${dub}`),
-      api("/api/locations"),
-      prefs || api("/api/settings"),
-    ]);
-  } catch (e) {
-    if (seq !== routeSeq) return;
-    view.innerHTML = `<div class="error-box">${esc(e.message)}</div><a class="btn" href="#/search?q=${encodeURIComponent(p.q || "")}">Back to search</a>`;
-    return;
-  }
-
-  if (seq !== routeSeq) return;  // you've gone to another page meanwhile
-  const meta = data.meta?.meta;
-  const seasons = data.seasons;
-  const picks = new Map(seasons.map((s) => [s.title, new Set()]));
-  const existing = new Map();
-  let active = seasons.findIndex((s) => s.title === p.t);
-  if (active < 0) active = 0;
-  let locationId = locs.locations.find((l) => l.is_default)?.id;
-
-  const heading = meta ? showTitle(meta) || data.series_name : data.series_name;
-  pageTitle(heading);
-  view.innerHTML = `
-    <div class="show-hero">
-      <div class="backdrop ${meta?.banner ? "" : "blur"}" style="background-image:url('${esc(meta?.banner || meta?.cover || "")}')"></div>
-      <a href="#/search?q=${encodeURIComponent(p.q)}${modeParam(mode)}" class="btn small back">${icon("back")}Results</a>
-    <div class="hero">
-      <div class="art" style="background-image:url('${esc(meta?.cover || "")}')"></div>
-      <div class="hero-text">
-        <h1>${esc(heading)}</h1>
-        <div class="muted small">${esc([meta?.format?.replace("_", " "), meta?.year, meta?.status?.toLowerCase().replace("_", " "), meta?.score && `${meta.score}%`].filter(Boolean).join(" · "))}</div>
-        <div class="genres">${(meta?.genres || []).slice(0, 5).map((g) => `<span class="pill">${esc(g)}</span>`).join("")}</div>
-        <div id="inlib"></div>
-        ${meta?.description ? `<p class="synopsis clamp" id="syn">${esc(meta.description.replace(/<[^>]+>/g, ""))}</p>` : ""}
-      </div>
-    </div>
-    </div>
-
-    <div class="card">
-      <div class="grid2">
-        <label class="field"><span>Series folder name</span><input type="text" id="series" value="${esc(data.series_name)}"></label>
-        <label class="field"><span>Download to</span>${locationSelect(locs.locations, locationId)}</label>
-      </div>
-      <div class="row">
-        ${modeToggle(mode)}
-        <div class="grow" style="min-width:140px">${qualitySelect(settings.quality)}</div>
-      </div>
-    </div>
-
-    <div class="section-head"><h2>Seasons</h2>
-      <div class="row">${can.download() ? `<button class="small" id="follow">${icon("star")}<span>Follow</span></button>` : ""}<button class="small" id="all-seasons">Select all seasons</button></div></div>
-    <div class="tabs" id="tabs" role="tablist"></div>
-    <div id="season"></div>
-    <div id="similar-box"></div>
-    <div class="pad-actionbar"></div>`;
-  if (meta?.id) moreLikeThis(meta.id, heading);
-
-  bindSynopsis();
-  for (const b of $$("[data-mode]")) {
-    b.addEventListener("click", () => { location.hash = `#/show?q=${encodeURIComponent(p.q)}&i=${p.i}&t=${encodeURIComponent(p.t)}${modeParam(b.dataset.mode)}`; });
-  }
-  libraryMatch([{ id: "series", titles: [data.series_name, p.t, ...(meta?.names || []), ...seasons.map((x) => x.title)] }]).then((matches) => {
-    const m = matches.series;
-    if (!m || !$("#inlib")) return;
-    const { seasons: have, where } = librarySummary(m);
-    $("#inlib").innerHTML = `<div class="libbox">${icon("check")}<div><b>In your library</b>${where ? ` <span class="muted">${esc(where)}</span>` : ""}
-      ${have ? `<div class="small">${esc(have)}</div>` : ""}</div></div>`;
-  });
-
-  const bar = document.createElement("div");
-  bar.className = "actionbar";
-  bar.innerHTML = can.download()
-    ? `<div class="summary"><b id="pick-count">Nothing selected</b><span class="muted" id="pick-detail">Pick episodes below</span></div>
-    <button class="primary" id="download" disabled>Download</button>`
-    : `<div class="summary"><b>View only</b><span class="muted">Your account can browse but not download. Ask an admin for access.</span></div>
-    <span id="pick-count" hidden></span><span id="pick-detail" hidden></span><button id="download" hidden disabled></button>`;
-  document.body.append(bar);
-
-  const refreshExisting = async () => {
-    const select = $("select[name=location_id]");
-    if (!select) return;
-    locationId = Number(select.value);
-    try {
-      const r = await api("/api/existing", { method: "POST", body: {
-        location_id: locationId, series_name: $("#series").value,
-        entries: seasons.map((s) => ({ title: s.title, season: s.season, offset: s.offset, episodes: s.episodes })),
-      } });
-      existing.clear();
-      for (const [title, eps] of Object.entries(r.existing)) existing.set(title, new Set(eps));
-      renderSeason();
-      renderTabs();
-    } catch { /* ✓ marks are a nicety */ }
-  };
-
-  const updateBar = () => {
-    const chosen = seasons.filter((s) => picks.get(s.title).size);
-    const total = chosen.reduce((n, s) => n + picks.get(s.title).size, 0);
-    bar.querySelector("#pick-count").textContent = total ? `${total} episode${total === 1 ? "" : "s"}` : "Nothing selected";
-    bar.querySelector("#pick-detail").textContent = total
-      ? chosen.map((s) => `S${String(s.season).padStart(2, "0")}${s.part > 1 ? ` pt ${s.part}` : ""}`).join(", ")
-      : "Pick episodes below";
-    bar.querySelector("#download").disabled = !total || !locationId;
-  };
-
-  const renderTabs = () => {
-    const next = document.createElement("div");
-    next.innerHTML = seasons.map((s, i) => {
-      const n = picks.get(s.title).size;
-      return `<button class="tab ${i === active ? "on" : ""}" role="tab" data-tab="${i}" aria-selected="${i === active}">
-        <span>${s.special ? "Special" : `Season ${s.season}`}${s.part > 1 ? ` · Part ${s.part}` : ""}</span>
-        <small>${s.episodes.length} eps${n ? ` · <span class="count">${n} picked</span>` : ""}</small></button>`;
-    }).join("");
-    morphChildren($("#tabs"), next);  // patched, so the tab you pressed keeps the focus
-    for (const t of $$("[data-tab]")) t.onclick = () => { active = Number(t.dataset.tab); renderTabs(); renderSeason(); };
-    updateBar();
-  };
-
-  const renderSeason = () => {
-    const s = seasons[active];
-    const chosen = picks.get(s.title);
-    const have = existing.get(s.title) || new Set();
-    $("#season").innerHTML = `
-      <div class="card">
-        <div class="muted small" style="margin-bottom:.5rem">${esc(s.title)}</div>
-        ${s.error ? `<div class="error-box">${esc(s.error)}</div>` : ""}
-        <div class="grid2 always">
-          <label class="field"><span>Save as season</span><input type="number" min="0" max="99" id="season-no" value="${s.season}"></label>
-          <label class="field"><span>Episode offset</span><input type="number" min="0" id="offset" value="${s.offset}"></label>
-        </div>
-        ${s.special && s.offset ? `<p class="hint" style="margin-top:-.5rem">Movies and specials share one folder, so this one is numbered after the others: offset ${s.offset} saves episode 1 as E${String(s.offset + 1).padStart(2, "0")}.</p>`
-          : s.part > 1 || s.offset ? `<p class="hint" style="margin-top:-.5rem">Part ${s.part} continues the season: offset ${s.offset} saves episode 1 as E${String(s.offset + 1).padStart(2, "0")}.</p>` : ""}
-        <div class="row" style="margin-bottom:.75rem">
-          <button class="small" data-sel="all">All</button>
-          <button class="small" data-sel="none">None</button>
-          <button class="small" data-sel="missing">Not downloaded</button>
-        </div>
-        <form class="row" id="range" style="margin-bottom:1rem">
-          <input type="text" class="grow" name="range" placeholder="e.g. 1-5, 8, 12-" inputmode="text" aria-label="Episode range">
-          <button class="small" type="submit">Select range</button>
-        </form>
-        ${s.episodes.length ? `<div class="episodes">${s.episodes.map((e) => `
-          <label class="ep ${chosen.has(e) ? "on" : ""} ${have.has(e) ? "have" : ""}" title="${have.has(e) ? "Already downloaded" : ""}">
-            <input type="checkbox" value="${esc(e)}" ${chosen.has(e) ? "checked" : ""}>${esc(e)}</label>`).join("")}</div>`
-          : `<p class="muted">No episodes available yet.</p>`}
-      </div>`;
-    $("#season-no").addEventListener("change", (e) => { s.season = Number(e.target.value); renderTabs(); refreshExisting(); });
-    $("#offset").addEventListener("change", (e) => { s.offset = Number(e.target.value || 0); refreshExisting(); });
-    for (const box of $$(".ep input")) {
-      box.addEventListener("change", () => {
-        box.checked ? chosen.add(box.value) : chosen.delete(box.value);
-        box.parentElement.classList.toggle("on", box.checked);
-        renderTabs();
-      });
-    }
-    for (const b of $$("[data-sel]")) {
-      b.addEventListener("click", () => {
-        chosen.clear();
-        if (b.dataset.sel === "all") s.episodes.forEach((e) => chosen.add(e));
-        if (b.dataset.sel === "missing") s.episodes.filter((e) => !have.has(e)).forEach((e) => chosen.add(e));
-        renderSeason(); renderTabs();
-        $(`[data-sel="${b.dataset.sel}"]`).focus({ preventScroll: true });
-      });
-    }
-    $("#range").addEventListener("submit", (ev) => {
-      ev.preventDefault();
-      try {
-        for (const e of parseRange(ev.target.range.value, s.episodes)) chosen.add(e);
-        renderSeason(); renderTabs();
-      } catch (err) { toast(err.message, true); }
-    });
-  };
-
-  $("#all-seasons").addEventListener("click", () => {
-    for (const s of seasons) {
-      if (s.special) continue;
-      const have = existing.get(s.title) || new Set();
-      s.episodes.filter((e) => !(settings.skip_existing && have.has(e))).forEach((e) => picks.get(s.title).add(e));
-    }
-    renderSeason(); renderTabs();
-    toast("Selected every episode of every season" + (settings.skip_existing ? " not already downloaded" : ""));
-  });
-  $("select[name=location_id]")?.addEventListener("change", refreshExisting);
-  $("#series").addEventListener("change", refreshExisting);
-
-  bar.querySelector("#download").addEventListener("click", async (ev) => {
-    const entries = seasons.filter((s) => picks.get(s.title).size).map((s) => ({
-      query: s.query, index: s.index, title: s.title, season: s.season, offset: s.offset,
-      episodes: s.episodes.filter((e) => picks.get(s.title).has(e)),
-    }));
-    try {
-      const r = await busy(ev.currentTarget, () => queueDownload({
-        series_name: $("#series").value, location_id: locationId, mode,
-        quality: $("select[name=quality]").value, entries,
-      }));
-      if (!r) return;
-      queuedToast(r);
-      if (seq !== routeSeq) return;
-      for (const set of picks.values()) set.clear();
-      renderSeason(); renderTabs();
-    } catch (e) { toast(e.message, true); }
-  });
-
-  renderTabs();
-  renderSeason();
-  refreshExisting();
-
-  // Follow: keep this show up to date automatically
-  const followBtn = $("#follow");
-  const markFollowed = async () => {
-    if (!followBtn) return;
-    const { follows } = await api("/api/follows").catch(() => ({ follows: [] }));
-    const mine = follows.filter((f) => f.mode === mode && seasons.some((x) => x.title === f.title));
-    if (mine.length) {
-      followBtn.innerHTML = `${icon("star", "fill")}<span>Following</span>`;
-      followBtn.classList.add("following");
-      followBtn.dataset.tip = "You follow this show, so new episodes download by themselves. Tap to manage it under Downloads → Following";
-      followBtn.onclick = () => { location.hash = "#/downloads?tab=following"; };
-    }
-  };
-  followBtn?.addEventListener("click", () => {
-    if (followBtn.classList.contains("following")) return;
-    const regular = seasons.filter((x) => !x.special);
-    const latest = regular[regular.length - 1] || seasons[seasons.length - 1];
-    const sh = sheet(`
-      <h2>Keep ${esc($("#series").value)} up to date</h2>
-      <p class="muted">AniStash checks for new episodes around each broadcast and downloads them as soon as they're on the site.</p>
-      <form id="followform">
-        <label class="field"><span>Season to follow</span><select name="season">${seasons.map((x, k) =>
-          `<option value="${k}" ${x === latest ? "selected" : ""}>${x.special ? "Special" : `Season ${x.season}`}${x.part > 1 ? ` · Part ${x.part}` : ""} — ${esc(x.title)}</option>`).join("")}</select></label>
-        <label class="check"><input type="checkbox" name="new_seasons" checked> Also follow new seasons when they come out</label>
-        <div class="field" style="margin-top:.75rem"><span class="muted small" style="font-weight:600">Episodes that are already out</span>
-          <label class="check"><input type="radio" name="backfill" value="all" checked> Download what's missing from every season</label>
-          <label class="check"><input type="radio" name="backfill" value="season"> Download what's missing from the followed season</label>
-          <label class="check"><input type="radio" name="backfill" value="none"> Skip them, only new episodes from now on</label>
-        </div>
-        <p class="hint">Saves to ${esc($("select[name=location_id]")?.selectedOptions[0]?.textContent || "the default location")} as ${MODE_LABEL[mode]}, ${esc($("select[name=quality]").selectedOptions[0].textContent.toLowerCase())}.</p>
-        <div class="row end"><button type="button" class="ghost" data-close>Cancel</button><button class="primary" type="submit">Follow</button></div>
-      </form>`);
-    sh.querySelector("[data-close]").onclick = () => sh.remove();
-    sh.querySelector("#followform").addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const f = formData(ev.target);
-      const backfill = ev.target.querySelector("input[name=backfill]:checked").value;
-      const chosen = seasons[Number(f.season)];
-      const common = { series_name: $("#series").value, location_id: locationId, mode, quality: $("select[name=quality]").value };
-      try {
-        await busy(ev.submitter, async () => {
-          await api("/api/follows", { method: "POST", body: { ...common, new_seasons: f.new_seasons, only_new: backfill === "none",
-            entry: { query: chosen.query, index: chosen.index, title: chosen.title, season: chosen.season, offset: chosen.offset } } });
-          if (backfill === "all") {
-            // The followed season catches up by itself; queue the other seasons now
-            const others = seasons.filter((x) => x !== chosen && !x.special && x.episodes.length).map((x) => ({
-              query: x.query, index: x.index, title: x.title, season: x.season, offset: x.offset, episodes: x.episodes }));
-            const r = others.length && await queueDownload({ ...common, entries: others });
-            if (r) queuedToast(r);
-          }
-        });
-        sh.remove();
-        toast(`Following ${chosen.title}. New episodes download automatically.`);
-        markFollowed();
-      } catch (err) { toast(err.message, true); }
-    });
-  });
-  markFollowed();
 }
 
 // Mirrors naming.parse_episode_selection on the server
@@ -2330,7 +2217,7 @@ async function renderFollowing() {
   const el = $("#queue");
   if (!el) return;
   if (!data.follows.length) {
-    el.innerHTML = `<div class="card muted">You're not following anything yet. Open a show and tap <b>Follow</b> to keep it up to date automatically.</div>`;
+    el.innerHTML = `<p class="muted empty">You're not following anything yet. Open a show and press <b>Follow</b>, and its new episodes download by themselves.</p>`;
     return;
   }
   const next = document.createElement("div");
@@ -2343,6 +2230,7 @@ async function renderFollowing() {
         : f.airing_status === "FINISHED" ? "All episodes have aired; still watching for late uploads and new seasons" : "";
     return `<div class="batch" data-follow="${f.id}" data-key="f${f.id}">
       <div class="batch-head" style="cursor:default">
+        ${coverFor(f.title, () => { if ($("#queue[data-view=following]")) renderFollowing(); })}
         <div class="grow">
           <b>${esc(f.series_name)} · S${String(f.season).padStart(2, "0")}</b>
           <div class="muted small">${esc(f.title)}</div>
@@ -2378,6 +2266,17 @@ async function renderFollowing() {
       } catch (err) { toast(err.message, true); }
     };
   }
+}
+
+// Covers for the lists on Downloads: looked up once per title, and drawn when they arrive
+const covers = new Map();
+function coverFor(title, redraw) {
+  if (!covers.has(title)) {
+    covers.set(title, "");
+    fetchMeta(title).then((m) => { if (m?.thumb || m?.cover) { covers.set(title, m.thumb || m.cover); redraw(); } });
+  }
+  const url = covers.get(title);
+  return `<span class="cover" ${url ? `style="background-image:url(${esc(JSON.stringify(url))})"` : ""}></span>`;
 }
 
 const STATUS_PILL = { queued: "", running: "accent", done: "ok", failed: "bad", cancelled: "warn", skipped: "" };
@@ -2426,7 +2325,7 @@ function drawQueue() {
   const { batches, me, admin: isAdmin } = queueState;
   const next = document.createElement("div");
   next.innerHTML = !batches.length
-    ? `<div class="card muted">Nothing queued. Find something under <a href="#/">Browse</a> or <a href="#/search">Search</a>.</div>`
+    ? `<p class="muted empty">Nothing here yet. Search for a show at the top, or see what's <a href="#/">on this week</a>.</p>`
     : batches.map((b) => batchHTML(b, isAdmin || (can.download() && b.created_by === me))).join("");
   applyTips(next);  // so patching keeps the tips already on the page
   morphChildren(el, next);
@@ -2443,15 +2342,16 @@ function batchHTML(b, mine) {
     : `<span class="pill ok">Done</span>`;
   return `<div class="batch" data-batch="${b.id}" data-key="b${b.id}">
     <div class="batch-head" data-toggle="${b.id}" role="button" tabindex="0" aria-expanded="${open}">
+      ${coverFor(b.title, drawQueue)}
       <div class="grow">
         <b>${esc(b.series_name)} · S${String(b.season).padStart(2, "0")}</b>
         <div class="muted small">${esc(b.title)}</div>
         <div class="muted small">${b.counts.done + b.counts.skipped}/${total} episodes · ${esc(MODE_LABEL[b.mode] || b.mode)} · ${esc(b.location || "?")}${b.owner ? ` · by ${esc(b.owner)}` : ""}${b.follow_id ? ` · <span class="pill accent">auto</span>` : ""}</div>
-        <div class="progress ${b.active ? "" : "done"}" style="margin-top:.4rem"><i style="width:${progress.toFixed(1)}%"></i></div>
+        <div class="progress" style="margin-top:.4rem" ${b.active ? "" : "hidden"}><i style="width:${progress.toFixed(1)}%"></i></div>
       </div>
       ${state}
     </div>
-    ${b.scanned_at && !b.warning ? `<div class="muted small" style="margin:-6px 14px 12px" data-tip="Your media server was asked to look for these episodes. It can take a minute or two for them to appear">✓ Sent to ${esc(b.scanned_with)} · ${relTime(b.scanned_at)}</div>` : ""}
+    ${b.scanned_at && !b.warning ? `<div class="muted small" style="margin:-6px 14px 12px" data-tip="Your media server was asked to look for these episodes. It can take a minute or two for them to appear">Sent to ${esc(b.scanned_with)} · ${relTime(b.scanned_at)}</div>` : ""}
     ${b.warning ? `<div class="warn-box" style="margin:0 14px 12px">${esc(b.warning)}
       ${mine && /scan failed/.test(b.warning) ? `<div style="margin-top:.5rem"><button class="small" data-b="rescan">Scan now</button></div>` : ""}</div>` : ""}
     ${open ? `
@@ -3019,7 +2919,7 @@ const LOOK_PARTS = [
   ["layout", "Layout"], ["colours", "Colours"], ["animations", "Animations"], ["background", "Background"], ["text", "Text"],
   ["posters", "Posters"], ["cards", "Cards & surfaces"], ["nav", "Navigation"], ["logo", "Logo & avatar"], ["mode", "Light or dark"],
 ];
-const FONT_NAMES = { bricolage: "Bricolage Grotesque", onest: "Onest", system: "Your device's font", serif: "Serif",
+const FONT_NAMES = { mplus: "M PLUS 1", bricolage: "Bricolage Grotesque", onest: "Onest", system: "Your device's font", serif: "Serif",
   rounded: "Rounded", mono: "Monospace" };
 const fontSelect = (path, label) => `<label class="field"><span>${label}</span><select data-set="${path}">${Object.keys(FONTS).map((f) =>
   `<option value="${f}" style="font-family:${esc(FONTS[f])}">${FONT_NAMES[f]}</option>`).join("")}</select></label>`;
@@ -3032,7 +2932,7 @@ const PART_SETTINGS = {
       has the same buttons.</p>
     <div class="sec-list" id="sec-list"></div>
     <h4>Page width</h4>${seg("layout.width", [["narrow", "Narrow"], ["normal", "Normal"], ["wide", "Wide"], ["full", "Full"]])}
-    <h4>Big banner</h4>${seg("layout.feature", [["short", "Short"], ["normal", "Normal"], ["tall", "Tall"]])}
+    <h4>Shows per day in the week</h4>${seg("layout.feature", [["short", "Few"], ["normal", "Normal"], ["tall", "All"]])}
     <h4>Scrollbars</h4>${seg("style.scrollbars", [["normal", "Normal"], ["thin", "Thin"], ["hidden", "Hidden"]])}`,
   colours: () => `
     <p class="muted small">From Sanzo Wada's <i>A Dictionary of Color Combinations</i> (1933). Each one colours the buttons
@@ -3094,7 +2994,7 @@ const PART_SETTINGS = {
     <h4>Size</h4>${seg("posters", [["s", "Small"], ["m", "Medium"], ["l", "Large"]])}
     <h4>Rows of posters</h4>${seg("layout.shelves", [["row", "Scroll sideways"], ["grid", "Show them all"]])}
     <h4>Titles under posters</h4>${seg("layout.titles", [["show", "Show"], ["hide", "Hide"]])}
-    <h4>Big numbers on ranked rows</h4>${seg("layout.ranks", [["show", "Show"], ["hide", "Hide"]])}
+    <h4>Numbers on ranked shows</h4>${seg("layout.ranks", [["show", "Show"], ["hide", "Hide"]])}
     ${played("When you point at one", "motion.hover")}${seg("motion.hover", [["lift", "Lift"], ["tilt", "Tilt"], ["zoom", "Zoom"],
       ["glow", "Glow"], ["none", "Nothing"]])}`,
   cards: () => `
@@ -3131,7 +3031,7 @@ let wadaBook = null;
 function studioPage(live) {
   const hot = (part, tip) => live ? `data-edit="${part}" data-tip="${tip}"` : "";
   const h = live ? "hot" : "";
-  const tabs = [["browse", "Browse"], ["compass", "Discover"], ["search", "Search"], ["download", "Downloads"], ["settings", "Settings"]];
+  const tabs = [["browse", "Browse"], ["compass", "Discover"], ["download", "Downloads"], ["settings", "Settings"]];
   return `<div class="sandbox studio-page" ${live ? 'id="studio-page"' : 'aria-hidden="true"'}>
     <div class="sb-bg"></div><div class="sb-ambient" aria-hidden="true"></div>
     <div class="sb-top">
@@ -3166,14 +3066,11 @@ function studioSections(l, live) {
     `<span class="sb-pc">${ranked ? `<span class="sb-rank">${i + 1}</span>` : ""}<span class="sb-pw"><span class="sb-poster" data-n="${from + i}"></span>
       <span class="sb-name" data-name="${from + i}">&nbsp;</span></span></span>`).join("")}</div>`;
   const body = {
-    feature: `<div class="sb-hero ${live ? "hot" : ""}" ${live ? 'data-edit="layout" data-tip="The big banner"' : ""}>
-        <span class="sb-hero-bg"></span><div class="sb-hero-text"><span class="sb-eyebrow">#1 trending</span>
-        <b class="sb-hero-title" data-name="0">&nbsp;</b>
-        <div class="sb-actions ${live ? "hot" : ""}" ${live ? 'data-edit="colours" data-tip="Change the colours"' : ""}>
-          <span class="btn primary small">${icon("download")}Download</span><span class="btn small glass">${icon("star")}Follow</span></div></div></div>`,
-    search: `<div class="sb-search ${live ? "hot" : ""}" ${live ? 'data-edit="cards" data-tip="Cards, shadows, borders and glass"' : ""}>
-        ${icon("search")}<span>Search anime by English or Japanese name</span></div>`,
-    genres: `${heading("Browse by genre")}<div class="sb-actions ${live ? "hot" : ""}" ${live ? 'data-edit="colours" data-tip="Change the colours"' : ""}>
+    feature: `${heading("On this week")}<div class="sb-week ${live ? "hot" : ""}" ${live ? 'data-edit="layout" data-tip="How many shows each day has"' : ""}>
+        ${["Today", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => `<div class="day ${i ? "" : "today"}"><h3>${d}</h3>
+          <span class="slot-pic" data-n="${i}"></span>${Array.from({ length: { short: 1, normal: 2, tall: 4 }[l.layout.feature] || 2 }, (_, k) =>
+          `<small><b class="${i === 1 && !k ? "marked" : ""}" data-name="${i + k * 7}">&nbsp;</b></small>`).join("")}</div>`).join("")}</div>`,
+    genres: `${heading("Genres")}<div class="sb-actions ${live ? "hot" : ""}" ${live ? 'data-edit="colours" data-tip="Change the colours"' : ""}>
         <span class="chip on">Fantasy</span><span class="chip">Drama</span><span class="chip">Comedy</span><span class="chip">Romance</span>
         <span class="pill accent">New</span><span class="btn small">${icon("dice")}Surprise me</span></div>`,
     best: `${heading("Best this season")}${posters(0, 8, true)}`,
@@ -3182,7 +3079,7 @@ function studioSections(l, live) {
     seasonal: `${heading("This season")}${posters(12, 12, false).replace('class="sb-row', 'class="sb-row grid')}`,
   };
   const visible = l.layout.order.filter((id) => !l.layout.hidden.includes(id));
-  return l.layout.order.map((id) => {
+  return l.layout.order.filter((id) => body[id]).map((id) => {
     const off = l.layout.hidden.includes(id);
     if (off && !live) return "";
     const at = visible.indexOf(id);
@@ -3241,8 +3138,6 @@ function fillPosters(frame) {
     const show = (n) => studioShows[n % studioShows.length];
     for (const el of frame.querySelectorAll("[data-n]")) if (show(el.dataset.n).cover) el.style.backgroundImage = `url(${JSON.stringify(show(el.dataset.n).cover)})`;
     for (const el of frame.querySelectorAll("[data-name]")) el.textContent = showTitle(show(el.dataset.name));
-    const hero = frame.querySelector(".sb-hero-bg"), top = studioShows[0];
-    if (hero) hero.style.backgroundImage = `url(${JSON.stringify(top.banner || top.cover || "")})`;
   };
   if (studioShows.length) return fill();
   browseList("/api/browse/trending").then(({ items }) => { studioShows = items.filter((m) => m.cover); fill(); }).catch(() => {});

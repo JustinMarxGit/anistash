@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0d0e12" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f5f2ec" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131c30" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="AniStash">
@@ -12,8 +12,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" id="favicon" href="/static/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-  <link rel="preload" href="/static/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/static/fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/mplus1-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -65,12 +64,7 @@
       <svg class="logo" width="30" height="30" aria-hidden="true"><use href="#logo"/></svg>
       <span>anistash</span>
     </a>
-    <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch between light and dark"></button>
-    <a class="me-btn" id="me-btn" href="#/settings?s=account" hidden></a>
-    <div class="langswitch" id="langswitch" role="group" aria-label="Show titles in" hidden>
-      <button type="button" data-lang="en">EN</button><button type="button" data-lang="ja">JA</button>
-    </div>
-    <nav class="nav" id="nav" hidden>
+    <nav class="nav" id="nav" aria-label="Main" hidden>
       <span class="nav-ind" aria-hidden="true"></span>
       <a href="#/" data-nav="browse"><svg class="i"><use href="#i-browse"/></svg><span>Browse</span></a>
       <a href="#/discover" data-nav="discover"><svg class="i"><use href="#i-compass"/></svg><span>Discover</span></a>
@@ -78,6 +72,16 @@
       <a href="#/downloads" data-nav="downloads"><svg class="i"><use href="#i-download"/></svg><span>Downloads</span><b class="badge" id="queue-badge" hidden></b></a>
       <a href="#/settings" data-nav="settings"><svg class="i"><use href="#i-settings"/></svg><span>Settings</span></a>
     </nav>
+    <form class="seek" id="seek" role="search" hidden>
+      <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+      <input type="search" name="q" placeholder="Search anime" aria-label="Search anime by English or Japanese name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <kbd aria-hidden="true">/</kbd>
+    </form>
+    <div class="langswitch" id="langswitch" role="group" aria-label="Show titles in" hidden>
+      <button type="button" data-lang="en">EN</button><button type="button" data-lang="ja">JA</button>
+    </div>
+    <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch between light and dark"></button>
+    <a class="me-btn" id="me-btn" href="#/settings?s=account" hidden></a>
   </header>
   <div id="banner" class="banner" hidden></div>
   <main id="view" class="view" tabindex="-1"></main>

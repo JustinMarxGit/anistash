@@ -5,6 +5,21 @@ Newest first. Add an entry here for every release (with the VERSION bump).
 
 CHANGELOG = [
     {
+        "version": "3.0.0",
+        "title": "A new look, and search that gets out of the way",
+        "items": [
+            "Search works from the top of every page and shows results while you type. Each show is there once, "
+            "with all its seasons and movies inside, instead of a list of near-identical entries.",
+            "A show has one page now, with its story and its episodes together. One button downloads everything "
+            "you're missing, each season has its own, and you can still pick single episodes.",
+            "Browse opens with On this week: a TV guide of what airs on which day, in your own time. The shows you "
+            "follow are marked with a highlighter.",
+            "A whole new look in light and dark, easier to read and calmer. A look you made yourself keeps your "
+            "colours, fonts and layout.",
+            "Movies, specials and shows with odd names on the anime site get their artwork.",
+        ],
+    },
+    {
         "version": "2.3.0",
         "title": "Sturdier and safer",
         "items": [

@@ -5,6 +5,7 @@ Responses are cached in SQLite so browsing doesn't hit AniList's rate limit (90/
 
 import datetime
 import json
+import re
 import time
 
 from . import db, net
@@ -48,6 +49,30 @@ query ($sort: [MediaSort], $season: MediaSeason, $year: Int) {
   }
 }""" % _CARD
 
+_SEARCH = """
+query ($search: String) {
+  Page(perPage: 25) {
+    media(search: $search, type: ANIME, isAdult: false, sort: SEARCH_MATCH) {
+      %s popularity description(asHtml: false)
+      relations { edges { relationType node { id type } } }
+    }
+  }
+}""" % _CARD
+
+_WEEK = """
+query ($from: Int, $to: Int, $page: Int) {
+  Page(page: $page, perPage: 50) {
+    pageInfo { hasNextPage }
+    airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) {
+      airingAt episode media { %s popularity isAdult countryOfOrigin }
+    }
+  }
+}""" % _CARD
+
+# What the download site adds to names: "Show (TV)", "Show 0 Movie"
+_SITE_WORDS = re.compile(r"\s*(\((tv|movie|ova|ona|special|dub|sub)\)|[:\-–]?\s*\b(the )?movie)\s*$", re.IGNORECASE)
+_EXTRAS = re.compile(r"\s*[:\-–]?\s*\b(official pvs?|pvs?|specials?|ovas?|onas?|recaps?|mini anime)\s*$", re.IGNORECASE)
+
 SEASON_FORMATS = {"TV", "TV_SHORT", "ONA"}
 
 
@@ -89,6 +114,24 @@ def _card(media: dict) -> dict:
     }
 
 
+async def week() -> list[dict]:
+    """Episodes airing from yesterday until a week from now, by time: {at, episode, ...card}. From
+    yesterday, so "today" is complete in every time zone. The browser sorts them into its own days."""
+    start = int(time.time()) // 3600 * 3600 - 86400
+    found = []
+    for page in range(1, 7):
+        data = await _gql(_WEEK, {"from": start, "to": start + 9 * 86400, "page": page},
+                          f"anilist:week:{start}:{page}", 3 * 3600)
+        data = (data or {}).get("Page") or {}
+        found += data.get("airingSchedules") or []
+        if not (data.get("pageInfo") or {}).get("hasNextPage"):
+            break
+    shows = [s for s in found if (m := s.get("media")) and not m.get("isAdult")
+             and m.get("format") in SEASON_FORMATS and m.get("countryOfOrigin") == "JP"]
+    return [{**_card(s["media"]), "at": s["airingAt"], "episode": s["episode"],
+             "popularity": s["media"].get("popularity") or 0} for s in shows]
+
+
 async def trending() -> list[dict]:
     data = await _gql(_LIST, {"sort": ["TRENDING_DESC"]}, "anilist:trending:v2", 3600)
     return [_card(m) for m in (data or {}).get("Page", {}).get("media", [])]
@@ -115,6 +158,21 @@ def is_first_season(media: dict) -> bool:
     return _next_id(media, "PREQUEL") is None
 
 
+def plain_title(title: str) -> str:
+    """A name from the download site the way AniList writes it."""
+    return _SITE_WORDS.sub("", title).strip() or title
+
+
+def show_name(title: str) -> str:
+    """The show something belongs to: "Show: Specials" and "Show (TV)" are both "Show"."""
+    return _EXTRAS.sub("", plain_title(title)).strip() or title
+
+
+async def search(query: str) -> list[dict]:
+    data = await _gql(_SEARCH, {"search": query}, f"anilist:search2:{normalize(query) or query}", 6 * 3600)
+    return ((data or {}).get("Page") or {}).get("media") or []
+
+
 async def best_match(title: str) -> dict | None:
     return await _best_match(title)
 
@@ -122,8 +180,14 @@ async def best_match(title: str) -> dict | None:
 async def _best_match(title: str) -> dict | None:
     """AniList's search ranks spin-offs above the show itself, so prefer an exact title
     match, then a TV/ONA entry of the same series, then whatever ranked first."""
-    data = await _gql(_LOOKUP, {"search": title}, f"anilist:lookup:{normalize(title)}", 86400)
-    candidates = ((data or {}).get("Page") or {}).get("media") or []
+    candidates = []
+    # AniList finds nothing at all for "Show (TV)" or "Show 0 Movie"
+    for name in dict.fromkeys((title, plain_title(title))):
+        data = await _gql(_LOOKUP, {"search": name}, f"anilist:lookup:{normalize(name)}", 86400)
+        candidates = ((data or {}).get("Page") or {}).get("media") or []
+        if candidates:
+            title = name
+            break
     if not candidates:
         return None
     wanted, wanted_base = normalize(title), normalize(base_title(title))
@@ -139,6 +203,10 @@ async def _best_match(title: str) -> dict | None:
 async def lookup(title: str) -> dict | None:
     """Best AniList match for a title, with poster and synopsis. None if nothing matches."""
     media = await _best_match(title)
+    if not media and (show := show_name(title)) != title:
+        # "Show: Specials" isn't on AniList, but the show is: its artwork, without facts that aren't about this
+        found = await lookup(show)
+        return found and {**found, "format": None, "episodes": None, "score": None, "year": None}
     if not media:
         return None
     description = (media.get("description") or "").replace("<br>", "\n")

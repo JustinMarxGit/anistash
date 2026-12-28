@@ -16,13 +16,13 @@ It runs in its own Proxmox LXC, created with one command, and works on phones as
 > assistant, directed, reviewed and tested by its maintainer. See [How AniStash was made](#how-anistash-was-made).
 
 <p align="center">
-  <img src="docs/screenshots/browse-desktop.jpg" alt="Browse: the trending spotlight, genres and Best this season" width="72%">
+  <img src="docs/screenshots/browse-desktop.jpg" alt="Browse: this week's episodes laid out like a TV guide" width="72%">
   <img src="docs/screenshots/browse-phone.jpg" alt="Browse on a phone" width="22%">
 </p>
 
-| Discover by genre | An anime's page | Picking episodes |
+| Search as you type | A show's page | Discover by genre |
 | --- | --- | --- |
-| ![Discover](docs/screenshots/discover.jpg) | ![Anime page](docs/screenshots/anime-page.jpg) | ![Show page](docs/screenshots/show-page.jpg) |
+| ![Search](docs/screenshots/search.jpg) | ![A show's page with its episodes](docs/screenshots/anime-page.jpg) | ![Discover](docs/screenshots/discover.jpg) |
 
 | Downloads | Make it yours: the studio | Settings on a phone |
 | --- | --- | --- |
@@ -36,11 +36,13 @@ It runs in its own Proxmox LXC, created with one command, and works on phones as
 
 ## Features
 
-- **Browse like a streaming app:** a rotating spotlight of what's trending, *Best this season*, *Picked for you*,
-  trending and seasonal rows, and genre shortcuts. On phones you can flick the spotlight away with your thumb.
+- **On this week:** Browse opens with a TV guide of the episodes airing each day, in your own time, with the shows
+  you follow highlighted. Below it: *Best this season*, *Picked for you*, what's trending, and everything new.
+- **Type, pick, download:** results appear while you type, one per show, however many seasons, movies and specials it
+  has. Its page has one button for every episode you're missing.
 - **Discover:** every anime by genre (combine several), sorted by popular, top rated, trending or newest, filtered
   by type, status and year. **Surprise me** opens a random, well-liked show.
-- **Anime pages:** synopsis, score, studio, genres, *Same story* (prequels, sequels) and *More like this*.
+- **Show pages:** episodes by season, synopsis, score, studio, genres, *Same story* (prequels, sequels) and *More like this*.
 - **Recommendations:** *Best this season* combines **MyAnimeList, AniList and Kitsu** ratings with what's popular on
   the anime site. *Picked for you* learns from what each person **watches in Jellyfin or Plex** and has in the
   library, and says why ("Because you watched Frieren").
@@ -150,13 +152,14 @@ The path is the same folder as Jellyfin or Plex sees it. For example, your NAS s
   - **Sort:** popular, top rated, trending or newest.
   - **Filter:** type (TV, movies, ONA/OVA), status (airing, finished, coming soon) and year.
   - It keeps loading as you scroll, and the filters stay in the address, so Back and shared links work.
-- **Surprise me** (Browse and Discover) opens a random anime that at least a few thousand people follow, so it's worth a look. On Discover it keeps to your genres. *Another surprise* rolls again.
-- **Anime pages:** every poster opens the anime's own page. It shows the synopsis, score, genres (tap one to browse it), studio and episodes, then *Same story* (prequels, sequels, side stories) and *More like this*, AniList fans' recommendations. *Find episodes* searches the anime site to download it.
-- **Show pages** (where you pick episodes) also suggest *More like this*.
+- **Surprise me** (Browse and Discover) opens a random anime that at least a few thousand people follow, so it's worth a look. On Discover it keeps to your genres. *Another one* rolls again.
+- **Search:** the field at the top works from every page (press `/` on a computer) and finds shows by English or Japanese name while you type. AniList answers first. When it doesn't know the name, or you press *Look on the download site*, the anime site is searched instead.
+- **Show pages:** every poster and search result opens the show's own page. It has the synopsis, score, genres (tap one to browse it) and studio, then *Same story* (prequels, sequels, side stories) and *More like this*, AniList fans' recommendations.
+- **Episodes:** the page finds the show on the anime site by itself. One button downloads every episode you're missing, each season has its own, and opening a season lets you pick single episodes. If it isn't sure which entry on the site is the right one, it asks.
 
 ## Recommendations
 
-Browse opens with two lists of shows that are airing now.
+Browse has two lists of shows that are airing now.
 
 - **Best this season** combines fan ratings from **MyAnimeList**, **AniList** and **Kitsu**, plus what people are watching on **hianime**, the site ani-cli downloads from.
   - **How the rating works:** each site's score is first pulled toward an average according to how many people rated the show, so a few dozen perfect scores can't beat a show thousands love. The sites are then weighted MAL 45%, AniList 40%, Kitsu 15%.
@@ -193,10 +196,10 @@ Everything under **Settings → Appearance** is per person, and follows you to e
   and an avatar (top right).
   - Only PNG, JPEG, WebP or GIF are accepted, up to 8 MB for a background and 1 MB for a logo or avatar.
   - They're checked by their contents and stored only on your AniStash.
-- **Layout:** put Browse's sections (the big banner, search, genres and each row of posters) in any order, or hide
+- **Layout:** put Browse's sections (the week, genres and each list of shows) in any order, or hide
   them; a narrow, normal, wide or full-width page; the navigation at the top, bottom or side, with icons, words or
-  both; a top bar that stays or scrolls away; rows that scroll sideways or show every poster; poster titles and the
-  big ranking numbers on or off; a short, normal or tall banner.
+  both; a top bar that stays or scrolls away; rows that scroll sideways or show every poster; poster titles and
+  ranking numbers on or off; few, normal or all shows per day in the week.
 - **Text and shapes:** heading and text fonts, text size, heavy/bold/regular headings, headings in capitals,
   sharp/soft/round corners, comfortable or compact spacing, poster size, no/soft/strong shadows, no/thin/thick
   borders, normal/thin/hidden scrollbars, and frosted glass on or off.
@@ -216,7 +219,7 @@ Everything under **Settings → Appearance** is per person, and follows you to e
 
 ## Following shows
 
-On a show page, **☆ Follow** keeps that show up to date:
+On a show page, **Follow** keeps that show up to date:
 
 - **Follow options:** pick the season to follow (the newest by default), whether to also follow new seasons, and what to do with episodes already out: download what's missing from every season, from just that season, or skip them and only get new ones.
 - **Timing:** AniStash reads the airing schedule from AniList and checks about 20 minutes after each broadcast. Until the episode shows up on the site it checks every hour, because uploads trail the broadcast by a few hours and dubs by longer. Finished shows are still checked (every few hours, then daily, then weekly) for late dubs and new seasons.
@@ -406,7 +409,7 @@ possible, support the creators by watching anime through official, licensed serv
 
 AniStash is free and open source software under the **[GNU General Public License v3.0](LICENSE)**. You may use,
 study, share and change it, for free; versions you share must stay under the same license. The bundled fonts
-(Bricolage Grotesque, Onest) are under the SIL Open Font License (see `app/static/fonts/`). The colour presets are
+(M PLUS 1, Bricolage Grotesque, Onest) are under the SIL Open Font License (see `app/static/fonts/`). The colour presets are
 taken from Sanzo Wada's *A Dictionary of Color Combinations* (Haishoku Sōkan), using the colour values digitised by
 [mattdesl/dictionary-of-colour-combinations](https://github.com/mattdesl/dictionary-of-colour-combinations) (MIT, see
 `app/static/wada-LICENSE.txt`).
