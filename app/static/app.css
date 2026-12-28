@@ -127,16 +127,15 @@ input { caret-color: var(--accent); }
 .brand span { font-family: var(--display); font-weight: 900; font-size: 1.2rem; letter-spacing: -.03em; }
 .brand img.logo { border-radius: calc(8px * var(--rs)); object-fit: cover; }
 
-/* The search: always in the top bar on a computer; on a phone on Browse and Search */
+/* The search: always in the top bar on a computer; under the logo on a phone */
 .seek { position: relative; order: 9; flex: 1 0 100%; }
-body:not([data-page="browse"], [data-page="search"]) .seek { display: none; }
 .seek .i { position: absolute; left: 13px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
 .seek input[type=search] { min-height: 46px; padding-left: 2.6rem; background: var(--surface); border-color: var(--border-strong); }
 .seek kbd { display: none; }
 
 .nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   height: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding: 0 6px env(safe-area-inset-bottom);
   background: var(--surface); border-top: 1px solid var(--border);
 }
@@ -167,10 +166,9 @@ body:not([data-page="browse"], [data-page="search"]) .seek { display: none; }
   .nav a { flex-direction: row; gap: .4rem; padding: 0 .75rem; font-size: .94rem; min-height: 44px; }
   .nav a .i { width: 18px; height: 18px; }
   .nav a:hover { color: var(--text); }
-  .nav a[data-nav="search"] { display: none; }
   .nav-ind { top: auto; bottom: -1px; }
   .badge { position: static; }
-  .seek, body:not([data-page="browse"], [data-page="search"]) .seek:not([hidden]) { display: block; order: 0; flex: 1 1 180px; max-width: 440px; margin-left: auto; }
+  .seek { order: 0; flex: 1 1 180px; max-width: 440px; margin-left: auto; }
   .seek input[type=search] { min-height: 40px; }
   .seek:not(:focus-within) kbd { position: absolute; display: block; right: 9px; top: 50%; translate: 0 -50%; padding: .05rem .45rem; border: 1px solid var(--border);
     border-radius: calc(6px * var(--rs)); color: var(--muted); font: 600 .78rem var(--body); pointer-events: none; }
@@ -266,7 +264,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .toasts { position: fixed; left: 16px; right: 16px; bottom: calc(var(--nav-h) + 14px + env(safe-area-inset-bottom)); z-index: 50; display: grid; gap: .5rem; pointer-events: none; }
 @media (min-width: 768px) { .toasts { left: auto; bottom: 24px; right: 24px; width: 380px; } }
 .toast { pointer-events: auto; padding: .85rem 1.05rem; border-radius: calc(12px * var(--rs)); background: var(--text); color: var(--bg); box-shadow: var(--shadow-lift); font-weight: 550; font-size: .93rem; animation: toast-in .45s var(--spring); }
-.toast.bad { background: var(--bad); color: #fff; }
+.toast.bad { background: var(--bad); color: var(--bg); }
 
 /* Highlighter: a show someone here follows. On its page the pen runs over the title when you press Follow */
 .marked { padding: 0 .2em; margin-left: -.2em; border-radius: .2em; color: var(--mark-text);
@@ -299,6 +297,8 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .slot { display: grid; grid-template-columns: 4.5rem 1fr; gap: 0 .5rem; padding: .6rem 0; border-bottom: 1px solid var(--border); color: var(--text); text-decoration: none; }
 .slot time { font-size: .86rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.45; white-space: nowrap; }
 .slot-what { min-width: 0; }
+/* The padding leaves room for the highlighter, which sticks out a little */
+.slot-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; margin: 0 -.25em; padding: 0 .25em; }
 .slot b { font-size: .95rem; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
 .slot small { display: block; margin-top: .1rem; color: var(--muted); font-size: .8rem; }
 .slot:hover b:not(.marked) { text-decoration: underline; text-underline-offset: 3px; }

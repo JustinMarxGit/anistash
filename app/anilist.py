@@ -317,22 +317,6 @@ async def airing(media_id_: int) -> dict:
     }
 
 
-async def other_names(query: str) -> list[str]:
-    """The show's English and Japanese (romaji) titles when `query` is one of its names, so
-    a search works whichever language it was typed in. Empty when AniList has no good match."""
-    media = await _best_match(query)
-    if not media:
-        return []
-    titles = media.get("title") or {}
-    names = [t for t in (titles.get("english"), titles.get("romaji")) if t]
-    wanted = normalize(query)
-    known = {normalize(n) for n in _names(media)}
-    # Only trust the match when the query is (part of) one of the show's names
-    if wanted not in known and not any(wanted and wanted in k for k in known):
-        return []
-    return [n for n in names if normalize(n) != wanted]
-
-
 # Discover, anime pages and random picks ---------------------------------------------------------
 
 GENRES_HIDDEN = {"Hentai"}

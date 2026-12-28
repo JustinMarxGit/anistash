@@ -5,6 +5,17 @@ Newest first. Add an entry here for every release (with the VERSION bump).
 
 CHANGELOG = [
     {
+        "version": "3.0.1",
+        "title": "Your watch history is yours",
+        "items": [
+            "Privacy: only you or an admin can link your Jellyfin or Plex account. If its name isn't your AniStash "
+            "name, sign in to Jellyfin once under Settings, Your account. You may need to do that again after this update.",
+            "On phones, the search bar is now on every page, and the menu at the bottom has more room.",
+            "Browse: long names in the TV guide are cut after three lines. Point at one to read all of it.",
+            "Downloads no longer says a show's name twice.",
+        ],
+    },
+    {
         "version": "3.0.0",
         "title": "A new look, and search that gets out of the way",
         "items": [

@@ -152,18 +152,36 @@ def test_linking_rules(jellyfin):
 
     member = login("member", "just visiting here")
     accounts = member.get("/api/mediaserver/accounts").json()
-    assert accounts["kind"] == "jellyfin" and len(accounts["accounts"]) == 2 and accounts["linked"] is None
-    assert member.put("/api/account/media-user", json={"account_id": "u2"}).json()["media_user_name"] == "Sam"
-    assert member.put("/api/account/media-user", json={"account_id": "nope"}).status_code == 400
+    assert accounts == {"kind": "jellyfin", "accounts": [], "linked": None, "off": False}  # not who else there is
+    assert member.put("/api/account/media-user", json={"account_id": "u2"}).status_code == 403
+    assert auth.get_user(member_id)["media_user_id"] == ""
     assert member.put(f"/api/users/{admin_id}/media-user", json={"account_id": "u2"}).status_code == 403
     assert member.put("/api/account/media-user", json={"account_id": "-"}).status_code == 200
     assert member.get("/api/mediaserver/accounts").json()["off"] is True
     admin = login("boss", "correct horse battery")
+    assert len(admin.get("/api/mediaserver/accounts").json()["accounts"]) == 2
+    assert admin.put("/api/account/media-user", json={"account_id": "nope"}).status_code == 400
     assert admin.put(f"/api/users/{member_id}/media-user", json={"account_id": "u1"}).status_code == 200
     assert auth.get_user(member_id)["media_user_name"] == "Kai"
 
     setup.save_media_server("plex", "http://127.0.0.1:1", "T")  # another server: links no longer mean anything
     assert auth.get_user(member_id)["media_user_id"] == ""
+
+
+def test_links_people_made_themselves_are_checked_once(isolated):
+    def linked(name, role, account):
+        user_id = auth.create_user(name, "correct horse battery", role)
+        db.execute("UPDATE users SET media_user_id = 'u', media_user_name = ? WHERE id = ?", (account, user_id))
+        return user_id
+
+    nosy, same = linked("nosy", "viewer", "Sam"), linked("kai", "member", "Kai")
+    by_admin, admin = linked("mio", "member", "Mio Tanaka"), linked("boss", "admin", "Sam")
+    auth.audit("boss", "media_account_linked", "mio → Mio Tanaka")
+    recommend.check_links()
+    assert [bool(auth.get_user(u)["media_user_id"]) for u in (nosy, same, by_admin, admin)] == [False, True, True, True]
+    db.execute("UPDATE users SET media_user_id = 'u', media_user_name = 'Sam' WHERE id = ?", (nosy,))
+    recommend.check_links()  # signed in to it since: stays
+    assert auth.get_user(nosy)["media_user_id"] == "u"
 
 
 def test_watched_shows_drive_picks_with_reason():

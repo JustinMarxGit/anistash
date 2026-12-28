@@ -195,3 +195,19 @@ def test_console_reset_makes_it_a_password_account_again(jellyfin):
     auth.set_admin("Kai", "a fresh console password")
     _, r = sign_in("Kai", "a fresh console password")
     assert r.status_code == 200 and auth.find_user("Kai")["auth_source"] == "local"
+
+
+def test_linking_watch_history_needs_that_accounts_password(jellyfin):
+    auth.create_user("viewer", "just visiting here", "viewer")
+    c, _ = sign_in("viewer", "just visiting here")
+    link = "/api/account/media-user/sign-in"
+    assert c.post(link, json={"username": "Kai", "password": "a guess"}).status_code == 400
+    assert auth.find_user("viewer")["media_user_id"] == ""
+    assert c.post(link, json={"username": "Kai", "password": PASSWORDS["Kai"]}).json()["media_user_name"] == "Kai"
+    assert auth.find_user("viewer")["media_user_id"] == "j-kai" and jellyfin.logouts
+    assert c.get("/api/mediaserver/accounts").json()["linked"] == {"id": "j-kai", "name": "Kai"}
+    assert client().post(link, json={"username": "Kai", "password": PASSWORDS["Kai"]}).status_code == 401  # signed out
+    for _ in range(5):
+        c.post(link, json={"username": "Mio Tanaka", "password": "a guess"})
+    r = c.post(link, json={"username": "Mio Tanaka", "password": PASSWORDS["Mio Tanaka"]})
+    assert r.status_code == 400 and "Too many" in r.json()["detail"]  # can't be used to guess passwords

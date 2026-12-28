@@ -211,11 +211,28 @@ async def linked_account(user) -> dict | None:
         accounts = await server_accounts()
     except Exception:
         return None
-    match = next((a for a in accounts if a["name"].lower() == user["username"].lower()), None)
+    if user["auth_source"] == "jellyfin":
+        match = next((a for a in accounts if a["id"] == user["external_id"]), None)
+    else:
+        match = next((a for a in accounts if a["name"].lower() == user["username"].lower()), None)
     if match:
         db.execute("UPDATE users SET media_user_id = ?, media_user_name = ? WHERE id = ?",
                    (match["id"], match["name"], user["id"]))
     return match
+
+
+def check_links() -> None:
+    """Once, when updating to 3.0.1: before it, anyone could link any account. Links to an account
+    with another name that no admin made are dropped; their owner signs in to link it again."""
+    if db.get_setting("media_links_checked"):
+        return
+    by_admin = {r["detail"] for r in db.query("SELECT detail FROM audit_log WHERE action = 'media_account_linked'")}
+    for row in db.query("SELECT * FROM users WHERE role != 'admin' AND auth_source = 'local' "
+                        "AND media_user_id NOT IN ('', ?)", (mediaserver.NO_HISTORY,)):
+        if row["media_user_name"].lower() != row["username"].lower() \
+                and f"{row['username']} → {row['media_user_name']}" not in by_admin:
+            db.execute("UPDATE users SET media_user_id = '', media_user_name = '' WHERE id = ?", (row["id"],))
+    db.set_settings(media_links_checked=True)
 
 
 async def server_accounts() -> list[dict]:

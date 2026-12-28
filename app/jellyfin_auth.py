@@ -117,6 +117,20 @@ async def login(username: str, password: str, ip: str = "", user_agent: str = ""
     raise auth.AuthError(NOT_ENABLED)
 
 
+async def verify(username: str, password: str, ip: str = "") -> dict:
+    """The Jellyfin user these credentials belong to, for linking an account. Wrong guesses count
+    toward the same lockout as signing in."""
+    username = (username or "").strip()[:64]
+    if not username or not password:
+        raise auth.AuthError("Enter your Jellyfin username and password.")
+    with _one_attempt(username, ip):
+        found = await authenticate(username, password)
+    if found is None or not found["id"] or found["disabled"]:
+        auth.fail(username, ip, "Jellyfin password (linking an account)")
+        raise auth.AuthError("Wrong Jellyfin username or password.")
+    return found
+
+
 def _request_access(found: dict, ip: str) -> None:
     db.execute("INSERT INTO jellyfin_requests (external_id, username, requested_at, dismissed) VALUES (?, ?, ?, 0) "
                "ON CONFLICT(external_id) DO UPDATE SET username = excluded.username, "

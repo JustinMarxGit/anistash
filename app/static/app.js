@@ -629,7 +629,6 @@ const TIPS = [
   ['[data-nav="browse"]', "This week's episodes, the best of the season and what's trending"],
   ['[data-day]', "Show what airs on this day"],
   ['[data-more]', "Show everything that airs on this day"],
-  ['[data-nav="search"]', "Find a show by its name"],
   ['[data-nav="downloads"]', "What's downloading, what's finished, and the shows you follow"],
   ['[data-nav="settings"]', "Your account, download folders, Jellyfin/Plex and other options"],
   ['[data-mode="sub"]', "Japanese audio with English subtitles"],
@@ -688,6 +687,10 @@ const TIPS = [
   ['[data-shelf="-1"]', "Scroll this row back"],
   ['[data-shelf="1"]', "Scroll this row to see more"],
   ['#media-user', "Which Jellyfin/Plex account is yours. Picked for you suggests shows like the ones it watches"],
+  ['#media-off', "Picked for you stops looking at what you watch"],
+  ['#media-on', "Picked for you looks at what you watch again"],
+  ['#media-other', "Sign in to a different Jellyfin account and use that one"],
+  ['#media-link-go', "Check the username and password with Jellyfin and link that account"],
   ['[data-media]', "Which Jellyfin/Plex account is this person's, for their Picked for you"],
   ['#surprise', "Open a random anime: a good way to find something new. On Discover it keeps to the genres you picked"],
   ['#again', "Pick another random anime"],
@@ -1268,12 +1271,16 @@ function drawGuide(box, items, followed) {
     const big = [...all].sort((a, b) => b.popularity - a.popularity)[0];
     return { from, big, more: all.filter((m) => !kept.has(m)), shows: all.filter((m) => kept.has(m)) };
   });
-  const time = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const slot = (m, big) => `<a class="slot ${m === big ? "big" : ""} ${m.at < now ? "aired" : ""}" href="#/anime?id=${m.id}" data-card="${m.id}">
       ${m === big ? `<span class="slot-pic" data-bg="${esc(m.cover || m.banner || "")}"></span>` : ""}
-      <time>${time(m.at)}</time><span class="slot-what"><b class="${followed.has(m.id) ? "marked" : ""}">${esc(showTitle(m))}</b>
+      <time>${time(m.at)}</time><span class="slot-what"><span class="slot-name"><b class="${followed.has(m.id) ? "marked" : ""}">${esc(showTitle(m))}</b></span>
       <small>Episode ${m.episode}${followed.has(m.id) ? ", following" : ""}</small></span></a>`;
   const name = (d, i, style) => i === 0 ? "Today" : d.toLocaleDateString([], { weekday: style });
+  // A name too long for its column is cut after three lines, with all of it in the tooltip
+  const cutNames = () => {
+    for (const el of box.querySelectorAll(".slot-name")) if (el.scrollHeight > el.clientHeight + 2) el.dataset.tip = el.textContent;
+  };
   box.innerHTML = `
     <div class="day-tabs" role="group" aria-label="Day">${days.map((d, i) => `<button type="button" data-day="${i}" class="${i ? "" : "on"}" aria-pressed="${!i}">
       <span>${name(d.from, i, "short")}</span><b>${d.from.getDate()}</b></button>`).join("")}</div>
@@ -1293,10 +1300,13 @@ function drawGuide(box, items, followed) {
       for (const x of column.querySelectorAll(".slot, .quiet")) x.remove();
       column.insertAdjacentHTML("beforeend", [...d.shows, ...d.more].sort((a, b) => a.at - b.at).map((m) => slot(m, d.big)).join(""));
       lazyImages(column);
+      cutNames();
       column.querySelector(".slot")?.focus({ preventScroll: true });
     }
   };
   lazyImages(box);
+  cutNames();
+  document.fonts?.ready.then(cutNames);
 }
 
 async function browseView() {
@@ -1351,8 +1361,9 @@ async function browseView() {
     applyTips(list);
     const used = Object.entries(sources).filter(([, ok]) => ok).map(([k]) => SOURCE_LABEL[k]);
     const down = Object.entries(sources).filter(([, ok]) => !ok).map(([k]) => SOURCE_LABEL[k]);
-    $("#best-sources").textContent = `Ranked by fan ratings and what people are watching: ${used.join(", ")}`
-      + (down.length ? ` (${down.join(", ")} unavailable right now)` : "");
+    const from = $("#best-sources");
+    from.textContent = "Ranked by fan ratings";
+    from.dataset.tip = `And by what people are watching. From ${used.join(", ")}${down.length ? `. Not answering right now: ${down.join(", ")}` : ""}`;
   }).catch((e) => { const el = $("#best"); if (seq === routeSeq && el) el.outerHTML = `<p class="muted">${esc(e.message)}</p>`; });
 
   if (on("foryou")) forYou.then(({ items, based_on: b }) => {
@@ -2233,7 +2244,7 @@ async function renderFollowing() {
         ${coverFor(f.title, () => { if ($("#queue[data-view=following]")) renderFollowing(); })}
         <div class="grow">
           <b>${esc(f.series_name)} · S${String(f.season).padStart(2, "0")}</b>
-          <div class="muted small">${esc(f.title)}</div>
+          ${entryName(f)}
           ${next ? `<div class="small" style="margin-top:.25rem">${esc(next)}</div>` : ""}
           <div class="muted small">${f.last_checked ? `Checked ${relTime(f.last_checked)}: ${esc(f.last_result)}` : "First check is starting…"}${f.status === "active" && f.next_check ? ` · next check ${relTime(f.next_check)}` : ""}</div>
           <div class="muted small">${esc(MODE_LABEL[f.mode] || f.mode)} · ${esc(f.quality)} · ${esc(f.location)}${f.new_seasons ? " · new seasons too" : ""}${f.owner ? ` · by ${esc(f.owner)}` : ""}</div>
@@ -2266,6 +2277,12 @@ async function renderFollowing() {
       } catch (err) { toast(err.message, true); }
     };
   }
+}
+
+// The entry's own name under the show's, when it says something the show's name doesn't
+function entryName({ title, series_name: series }) {
+  const plain = (s) => s.replace(/\s*\(\d{4}\)\s*$/, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return plain(title) === plain(series) ? "" : `<div class="muted small">${esc(title)}</div>`;
 }
 
 // Covers for the lists on Downloads: looked up once per title, and drawn when they arrive
@@ -2345,7 +2362,7 @@ function batchHTML(b, mine) {
       ${coverFor(b.title, drawQueue)}
       <div class="grow">
         <b>${esc(b.series_name)} · S${String(b.season).padStart(2, "0")}</b>
-        <div class="muted small">${esc(b.title)}</div>
+        ${entryName(b)}
         <div class="muted small">${b.counts.done + b.counts.skipped}/${total} episodes · ${esc(MODE_LABEL[b.mode] || b.mode)} · ${esc(b.location || "?")}${b.owner ? ` · by ${esc(b.owner)}` : ""}${b.follow_id ? ` · <span class="pill accent">auto</span>` : ""}</div>
         <div class="progress" style="margin-top:.4rem" ${b.active ? "" : "hidden"}><i style="width:${progress.toFixed(1)}%"></i></div>
       </div>
@@ -3645,18 +3662,56 @@ async function mediaLinkCard(el) {
   try { data = await api("/api/mediaserver/accounts"); } catch { return; }
   if (data.kind === "none") return;
   const label = SERVER_LABEL[data.kind];
-  const selected = data.off ? "-" : data.linked?.id || "";
-  el.innerHTML = `<div class="card"><h2>Your ${label} account</h2>
-    <label class="field"><span>Picked for you learns from what this account watches</span>
-      <select id="media-user">${mediaAccountOptions(data.accounts, selected)}</select></label>
-    ${data.error ? `<p class="hint">Couldn't reach ${label}: ${esc(data.error)}</p>` : ""}</div>`;
-  $("#media-user", el).addEventListener("change", async (e) => {
+  const save = async (send, done) => {
     try {
-      await api("/api/account/media-user", { method: "PUT", body: { account_id: e.target.value } });
+      await send();
       browseCache.delete("/api/recommend/for-you");
-      toast(e.target.value === "-" ? "Picked for you won't use your watch history"
-        : `Picked for you now learns from what you watch in ${label}`);
-    } catch (err) { toast(err.message, true); }
+      toast(done);
+    } catch (err) { toast(err.message, true); return; }
+    mediaLinkCard(el);
+  };
+  const choose = (id) => save(() => api("/api/account/media-user", { method: "PUT", body: { account_id: id } }),
+    id === "-" ? "Picked for you won't use your watch history" : `Picked for you now learns from what you watch in ${label}`);
+
+  // Admins pick from everyone. Others only get the account with their name, or one they can sign in to
+  if (can.admin()) {
+    el.innerHTML = `<div class="card"><h2>Your ${label} account</h2>
+      <label class="field"><span>Picked for you learns from what this account watches</span>
+        <select id="media-user">${mediaAccountOptions(data.accounts, data.off ? "-" : data.linked?.id || "")}</select></label>
+      ${data.error ? `<p class="hint">Couldn't reach ${label}: ${esc(data.error)}</p>` : ""}</div>`;
+    applyTips(el);
+    $("#media-user", el).addEventListener("change", (e) => choose(e.target.value));
+    return;
+  }
+  const signIn = data.kind === "jellyfin" && status.user?.auth_source !== "jellyfin";
+  const linked = !data.off && data.linked;
+  el.innerHTML = `<div class="card"><h2>Your ${label} account</h2>
+    <p>${linked ? `Picked for you learns from what <b>${esc(linked.name)}</b> watches.`
+      : data.off ? "Picked for you doesn't use your watch history."
+      : `Link your ${label} account and Picked for you learns from what you watch.${signIn ? "" : " An admin can do that for you."}`}</p>
+    ${signIn ? `<form id="media-sign-in" ${linked || data.off ? "hidden" : ""}>
+      <label class="field"><span>Jellyfin username</span><input type="text" name="username" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+      <label class="field"><span>Jellyfin password</span><input type="password" name="password" autocomplete="off" required>
+        <div class="hint">Only used to check the account is yours. AniStash doesn't keep it.</div></label>
+      <button class="primary" type="submit" id="media-link-go">Link account</button></form>` : ""}
+    <div class="row">
+      ${linked ? `<button type="button" id="media-off">Stop using it</button>` : ""}
+      ${data.off ? `<button type="button" id="media-on">Use my watch history</button>` : ""}
+      ${signIn && linked ? `<button type="button" id="media-other">Link another account</button>` : ""}
+    </div></div>`;
+  applyTips(el);
+  $("#media-off", el)?.addEventListener("click", () => choose("-"));
+  $("#media-on", el)?.addEventListener("click", () => choose(""));
+  $("#media-other", el)?.addEventListener("click", (e) => {
+    e.currentTarget.hidden = true;
+    $("#media-sign-in", el).hidden = false;
+    $("[name=username]", el).focus();
+  });
+  $("#media-sign-in", el)?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.currentTarget));
+    busy($("#media-link-go", el), () => save(() => api("/api/account/media-user/sign-in", { method: "POST", body }),
+      "Linked. Picked for you now learns from what you watch in Jellyfin"));
   });
 }
 

@@ -108,7 +108,7 @@ def test_roles_are_enforced_by_the_server(site):
     admin, member, viewer = login("admin", ADMIN_PW), login("member", MEMBER_PW), login("viewer", VIEWER_PW)
     queue = {"series_name": "Show", "location_id": 1, "mode": "sub", "quality": "best",
              "entries": [{"query": "show", "index": 1, "title": "Show", "season": 1, "episodes": ["1"]}]}
-    assert viewer.get("/api/search", params={"q": "show"}).status_code == 200
+    assert viewer.get("/api/find", params={"q": "show", "site": "true"}).status_code == 200
     assert viewer.post("/api/queue", json=queue).status_code == 403
     assert member.post("/api/queue", json=queue).status_code == 200
     for c in (member, viewer):

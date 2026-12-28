@@ -20,7 +20,6 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from . import (anicli, anilist, auth, changelog, config, db, files, find, follows, jellyfin_auth, jobs, library, locations,
                look, mediaserver, net, recommend, setup, shows, updates)
-from .naming import base_title, number_seasons
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("anistash")
@@ -30,6 +29,7 @@ log = logging.getLogger("anistash")
 async def lifespan(app: FastAPI):
     db.init()
     look.migrate()
+    recommend.check_links()
     tasks = [asyncio.create_task(job()) for job in (jobs.worker, follows.scheduler, updates.scheduler, housekeeping,
                                                        recommend.keep_fresh, locations.watchdog)]
     yield
@@ -773,12 +773,12 @@ async def anime_details(media_id: int, user=VIEWER):
 
 @app.get("/api/mediaserver/accounts")
 async def media_accounts(user=VIEWER):
-    """The media server's accounts, for linking watch history, and which one is linked to you."""
+    """Which media server account your picks learn from. Only admins see everyone's accounts."""
     kind = db.get_setting("media_server") if mediaserver.configured() else "none"
     if kind == "none":
         return {"kind": "none", "accounts": [], "linked": None}
     try:
-        accounts = await recommend.server_accounts()
+        accounts = await recommend.server_accounts() if user["role"] == "admin" else []
     except Exception as exc:
         return {"kind": kind, "accounts": [], "linked": None, "error": str(exc)}
     me = auth.get_user(user["id"])
@@ -804,7 +804,27 @@ async def _link_media_user(user_id: int, account_id: str) -> dict:
 
 @app.put("/api/account/media-user")
 async def link_my_media_user(account_id: str = Body(..., embed=True), user=VIEWER):
+    """Stop using watch history ('-') or go back to the account with your name (''). Only admins pick
+    any account: what someone watches is theirs, so others prove the account is theirs first."""
+    if account_id not in ("", mediaserver.NO_HISTORY) and user["role"] != "admin":
+        raise HTTPException(403, "Sign in to that account to link it, or ask an admin.")
     return await _link_media_user(user["id"], account_id)
+
+
+@app.post("/api/account/media-user/sign-in")
+async def link_by_signing_in(request: Request, username: str = Body(...), password: str = Body(...), user=VIEWER):
+    """Links the Jellyfin account these credentials belong to. The password is only passed on to Jellyfin."""
+    if not jellyfin_auth.available():
+        raise HTTPException(400, "Ask an admin to link your account.")
+    try:
+        found = await jellyfin_auth.verify(username, password, client_ip(request))
+    except mediaserver.MediaServerError as exc:
+        raise HTTPException(503, str(exc))
+    db.execute("UPDATE users SET media_user_id = ?, media_user_name = ? WHERE id = ?",
+               (found["id"], found["name"], user["id"]))
+    recommend.forget()
+    auth.audit(user["username"], "media_account_linked", f"{user['username']} → {found['name']}", client_ip(request))
+    return {"media_user_id": found["id"], "media_user_name": found["name"]}
 
 
 @app.put("/api/users/{user_id}/media-user")
@@ -814,45 +834,6 @@ async def link_media_user(request: Request, user_id: int, account_id: str = Body
     auth.audit(user["username"], "media_account_linked", f"{target['username']} → {result['media_user_name'] or account_id or 'auto'}",
                client_ip(request))
     return result
-
-
-@app.get("/api/search")
-async def search(q: str, dub: bool = False, user=VIEWER):
-    """Searches by what was typed and by the show's name in the other language (English ↔
-    Japanese), so either name finds it. Each result remembers which query found it."""
-    async def other_names():
-        try:
-            return (await anilist.other_names(q))[:2]
-        except Exception:  # AniList being down only means no second-language search
-            return []
-
-    async def search_others():
-        names = await other_names()
-        return names, await asyncio.gather(*(anicli.search(x, dub) for x in names), return_exceptions=True)
-
-    # The search for what was typed doesn't wait for AniList to answer
-    first, (others, rest) = await asyncio.gather(_attempt(anicli.search(q, dub)), search_others())
-    queries, found = [q, *others], [first, *rest]
-    if isinstance(found[0], Exception) and all(isinstance(f, Exception) or not f for f in found[1:]):
-        raise found[0]
-    results, seen = [], set()
-    for query, batch in zip(queries, found):
-        if isinstance(batch, Exception):
-            continue
-        for r in batch:
-            if r.title.lower() in seen:
-                continue
-            seen.add(r.title.lower())
-            results.append({**r.__dict__, "query": query, "key": f"{len(results)}"})
-    return {"results": results, "also_searched": others}
-
-
-async def _attempt(coro):
-    """The result, or the exception it raised (like gather(return_exceptions=True) for one)."""
-    try:
-        return await coro
-    except Exception as exc:
-        return exc
 
 
 @app.get("/api/find")
@@ -886,19 +867,6 @@ async def show(q: str, i: int, t: str, dub: bool = False, user=VIEWER):
     data, info = await asyncio.gather(shows.seasons(q, i, t, dub), meta(t, user))
     data["meta"] = info
     return data
-
-
-@app.post("/api/plan")
-async def plan(entries: list[dict] = Body(...), dub: bool = Body(False), user=MEMBER):
-    """Season numbers, offsets and episode lists for results picked together on the search page."""
-    entries = [{"query": e["query"], "index": int(e["index"]), "title": e["title"]} for e in entries]
-    for entry, numbered in zip(entries, number_seasons([e["title"] for e in entries])):
-        entry.update(season=numbered["season"], part=numbered["part"], special=numbered["special"])
-    entries.sort(key=lambda e: (e["special"], e["season"], e["part"], e["title"]))
-    await shows.episodes_for(entries, dub)
-    shows.set_offsets(entries)
-    titles = [e["title"] for e in entries if not e["special"]] or [entries[0]["title"]]
-    return {"series_name": base_title(titles[0]), "entries": entries}
 
 
 @app.post("/api/library/match")
