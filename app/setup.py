@@ -149,7 +149,6 @@ def save_media_server(kind: str, url: str, token: str | None, library_id: str | 
         # A library id, or accounts, from the other server type would be meaningless
         db.set_settings(media_library_id="", media_library_name="")
         db.execute("UPDATE users SET media_user_id = '', media_user_name = ''")
-        db.execute("DELETE FROM cache WHERE key LIKE 'watch:%' OR key LIKE 'media-users:%'")
     values = {"media_server": kind, "media_url": url}
     if token is not None:
         values["media_token"] = vault.encrypt(token.strip())
@@ -159,6 +158,8 @@ def save_media_server(kind: str, url: str, token: str | None, library_id: str | 
     if kind == "none":
         values.update(media_url="", media_token="", media_library_id="", media_library_name="")
     db.set_settings(**values)
+    # Also when only the address or key changed: a remembered "rejected" would outlive the fix
+    db.execute("DELETE FROM cache WHERE key LIKE 'watch:%' OR key LIKE 'media-users:%'")
 
 
 def public_settings() -> dict:
@@ -183,13 +184,17 @@ def complete() -> None:
 
 def reset() -> None:
     """Forgets all configuration. Downloaded files and mounts' data are left alone."""
+    # What points at the locations goes first, or the database refuses to let go of them
+    with db.tx() as conn:
+        for table in ("items", "batches", "follows"):
+            conn.execute(f"DELETE FROM {table}")
     for loc in locations.all_locations():
         try:
             asyncio.run(locations.remove(loc["id"]))
         except locations.LocationError:
             db.execute("DELETE FROM locations WHERE id = ?", (loc["id"],))
     with db.tx() as conn:
-        for table in ("items", "batches", "sessions", "users", "settings"):
+        for table in ("sessions", "users", "settings"):
             conn.execute(f"DELETE FROM {table}")
 
 
@@ -259,8 +264,9 @@ def main(argv=None) -> int:
                 raise SetupError("No such user. Use list-users to see them, or set-admin to create an admin.")
             auth.set_password(row["id"], _read_secret("New password: "))
             # Also lift any lockout and re-enable the account
-            db.execute("UPDATE users SET disabled = 0 WHERE id = ?", (row["id"],))
-            db.execute("DELETE FROM login_attempts WHERE key = ?", (f"user:{row['username'].lower()}",))
+            # (a Jellyfin account goes back to its own password, or the new one would never be asked for)
+            db.execute("UPDATE users SET disabled = 0, auth_source = 'local', external_id = '' WHERE id = ?", (row["id"],))
+            db.execute("DELETE FROM login_attempts")  # by name and by address
             auth.audit("console", "password_reset", row["username"])
             _print(f"Password for '{row['username']}' changed and the account unlocked. All its sessions were signed out.")
         elif args.cmd == "list-users":

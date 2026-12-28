@@ -32,7 +32,8 @@ die() { echo -e " ${RD}✗${CL} $*" >&2; progress failed "" "$*"; exit 1; }
 # progress <running|done|failed> <step> [message]
 progress() {
     [[ -d $(dirname "$PROGRESS") ]] || return 0
-    python3 - "$PROGRESS" "$1" "$2" "${3:-}" "${current:-}" "${want:-}" <<'PY' || true
+    # As the app user, who owns that folder: root writing there could be led elsewhere by a link
+    runuser -u anistash -- python3 -I - "$PROGRESS" "$1" "$2" "${3:-}" "${current:-}" "${want:-}" <<'PY' || true
 import json, os, sys, time
 path, state, step, message, current, target = sys.argv[1:]
 tmp = path + ".tmp"
@@ -42,7 +43,6 @@ with open(tmp, "w") as f:
 os.chmod(tmp, 0o644)
 os.replace(tmp, path)
 PY
-    chown anistash:anistash "$PROGRESS" 2>/dev/null || true
     [[ $1 == running ]] || reported=1
 }
 reported=0

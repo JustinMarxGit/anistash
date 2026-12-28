@@ -23,12 +23,17 @@ async function api(path, { method = "GET", body } = {}) {
   // state-changing requests without it (cross-site forms and scripts can't add it)
   const headers = { "X-Requested-With": "anistash" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const resp = await fetch(path, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    credentials: "same-origin",
-  });
+  let resp;
+  try {
+    resp = await fetch(path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: "same-origin",
+    });
+  } catch {  // the browser only says "Failed to fetch"
+    throw new ApiError("Can't reach AniStash. Check that it's running and that you're on the same network, then try again.", 0);
+  }
   const serverVersion = resp.headers.get("X-AniStash-Version");
   if (serverVersion && PAGE_VERSION && serverVersion !== PAGE_VERSION) serverUpdated(serverVersion);
   let data = null;
@@ -520,18 +525,52 @@ function lazyImages(container, root = null) {
   els.forEach((el) => io.observe(el));
 }
 
+let beforeSheet = null;  // what had the focus before a window opened, to go back to
+
 function sheet(html, { dismissable = true } = {}) {
+  if (!document.querySelector(".sheet-backdrop")) beforeSheet = document.activeElement;
   const backdrop = document.createElement("div");
   backdrop.className = "sheet-backdrop";
-  backdrop.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
+  backdrop.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
+  const box = backdrop.firstElementChild;
+  // Its heading is its name, also once the heading replaces "Loading…"
+  const name = () => box.setAttribute("aria-label", box.querySelector("h2")?.textContent || box.textContent.trim().slice(0, 80));
+  name();
+  new MutationObserver(name).observe(box, { childList: true });
+  backdrop.dataset.dismissable = dismissable;
   if (dismissable) backdrop.addEventListener("click", (e) => { if (e.target === backdrop) backdrop.remove(); });
   document.body.append(backdrop);
   document.documentElement.classList.add("sheet-open");
+  box.focus({ preventScroll: true });
   return backdrop;
 }
+// Esc closes the window on top (when it can be closed), and Tab stays inside it
+document.addEventListener("keydown", (e) => {
+  const backdrop = [...document.querySelectorAll(".sheet-backdrop")].pop();
+  if (!backdrop || tour) return;
+  const box = backdrop.firstElementChild;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopImmediatePropagation();  // not also the studio behind it
+    const close = [...box.querySelectorAll("[data-close]")].find((b) => b.offsetParent);
+    if (close) close.click(); else if (backdrop.dataset.dismissable === "true") backdrop.remove();
+  }
+  if (e.key === "Tab") {
+    const stops = [...box.querySelectorAll("a[href], button, input, select, textarea")].filter((el) => !el.disabled && el.offsetParent);
+    const first = stops[0], last = stops[stops.length - 1], at = document.activeElement;
+    if (!first) e.preventDefault();
+    else if (!box.contains(at) || (e.shiftKey ? at === first || at === box : at === last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
+  }
+}, true);
 // The page unlocks once the last window is gone, however it was closed
 new MutationObserver(() => {
-  if (!document.querySelector(".sheet-backdrop")) document.documentElement.classList.remove("sheet-open");
+  if (document.querySelector(".sheet-backdrop")) return;
+  document.documentElement.classList.remove("sheet-open");
+  if (beforeSheet?.isConnected && document.activeElement === document.body) beforeSheet.focus({ preventScroll: true });
+  beforeSheet = null;
 }).observe(document.body, { childList: true });
 
 // Small metadata cache so result lists don't refetch posters
@@ -567,9 +606,9 @@ const MODE_LABEL = { sub: "sub", dub: "dub", both: "sub + dub" };
 
 function modeToggle(mode) {
   return `<div class="segmented" role="group" aria-label="Audio">
-    <button type="button" data-mode="sub" class="${mode === "sub" ? "on" : ""}">Sub</button>
-    <button type="button" data-mode="dub" class="${mode === "dub" ? "on" : ""}">Dub</button>
-    <button type="button" data-mode="both" class="${mode === "both" ? "on" : ""}">Sub + Dub</button>
+    <button type="button" data-mode="sub" class="${mode === "sub" ? "on" : ""}" aria-pressed="${mode === "sub"}">Sub</button>
+    <button type="button" data-mode="dub" class="${mode === "dub" ? "on" : ""}" aria-pressed="${mode === "dub"}">Dub</button>
+    <button type="button" data-mode="both" class="${mode === "both" ? "on" : ""}" aria-pressed="${mode === "both"}">Sub + Dub</button>
   </div>`;
 }
 
@@ -982,6 +1021,14 @@ const can = {
   admin: () => status?.user?.role === "admin",
 };
 
+// The browser tab, history and screen readers all get the page's name
+const PAGE_TITLES = { "": "Browse", search: "Search", discover: "Discover", anime: "Anime", show: "Episodes", downloads: "Downloads",
+  settings: "Settings", setup: "Setup", login: "Log in", password: "New password" };
+function pageTitle(title) {
+  document.title = title ? `${title} · AniStash` : "AniStash";
+  document.getElementById("page-name").textContent = title;
+}
+
 async function route() {
   const seq = ++routeSeq;
   pagePoll?.stop();
@@ -993,7 +1040,9 @@ async function route() {
   try {
     status = await api("/api/status");
   } catch (e) {
-    view.innerHTML = `<div class="error-box">Can't reach AniStash: ${esc(e.message)}</div>`;
+    if (seq !== routeSeq) return;
+    view.innerHTML = `<div class="error-box">${esc(e.message)}</div><button id="again">Try again</button>`;
+    $("#again").onclick = () => route();
     return;
   }
   if (seq !== routeSeq) return;  // a newer navigation started while this one waited
@@ -1010,13 +1059,19 @@ async function route() {
   nav.hidden = !ready;
   document.body.style.paddingBottom = ready ? "" : "0";
   for (const a of $$("[data-nav]", nav)) {
-    a.classList.toggle("active", a.dataset.nav === (name || "browse") || (name === "show" && a.dataset.nav === "search")
-      || (name === "anime" && a.dataset.nav === "discover"));
+    const active = a.dataset.nav === (name || "browse") || (name === "show" && a.dataset.nav === "search")
+      || (name === "anime" && a.dataset.nav === "discover");
+    a.classList.toggle("active", active);
+    if (active) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
+  pageTitle(PAGE_TITLES[name] ?? "");
   requestAnimationFrame(moveNavIndicator);
   const lang = document.getElementById("langswitch");
   lang.hidden = !ready;
-  for (const b of lang.querySelectorAll("[data-lang]")) b.classList.toggle("on", b.dataset.lang === titleLang());
+  for (const b of lang.querySelectorAll("[data-lang]")) {
+    b.classList.toggle("on", b.dataset.lang === titleLang());
+    b.setAttribute("aria-pressed", b.dataset.lang === titleLang());
+  }
   // Every page slides in
   view.classList.remove("enter");
   void view.offsetWidth;
@@ -1077,6 +1132,8 @@ function moveNavIndicator() {
 window.addEventListener("resize", moveNavIndicator);
 window.addEventListener("scroll", () => document.body.classList.toggle("scrolled", window.scrollY > 4), { passive: true });
 
+// The address after # is the page, so this link can't be an ordinary one
+document.querySelector(".skip").addEventListener("click", (e) => { e.preventDefault(); view.focus(); });
 window.addEventListener("hashchange", route);
 route();
 
@@ -1528,7 +1585,7 @@ async function discoverView() {
     <div class="chips-row" id="genres">${'<span class="chip skel" style="width:84px">&nbsp;</span>'.repeat(12)}</div>
     <div class="discover-filters">
       <div class="segmented" role="group" aria-label="Sort">${Object.entries(SORT_LABEL).map(([k, v]) =>
-        `<button type="button" data-sort="${k}" class="${state.sort === k ? "on" : ""}">${v}</button>`).join("")}</div>
+        `<button type="button" data-sort="${k}" class="${state.sort === k ? "on" : ""}" aria-pressed="${state.sort === k}">${v}</button>`).join("")}</div>
       <select id="f-format" aria-label="Type">${Object.entries(FORMAT_LABEL).map(([k, v]) => `<option value="${k}" ${state.format === k ? "selected" : ""}>${v}</option>`).join("")}</select>
       <select id="f-status" aria-label="Status">${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${state.status === k ? "selected" : ""}>${v}</option>`).join("")}</select>
       <select id="f-year" aria-label="Year"><option value="">Any year</option>${Array.from({ length: thisYear + 2 - 1970 }, (_, i) => thisYear + 1 - i)
@@ -1538,17 +1595,20 @@ async function discoverView() {
     <div id="more"></div>`;
 
   const seq = routeSeq;
-  let page = 0, loading = false, done = false, observer = null;
+  let page = 0, loading = false, done = false, observer = null, run = 0;
   const filters = () => ({ genre: state.genre.join(","), format: state.format, status: state.status });
   const load = async (fresh) => {
-    if (loading || (done && !fresh)) return;
+    if (!fresh && (loading || done)) return;
+    // Changing a filter starts over at once; whatever was still loading for the old ones is ignored
+    const mine = fresh ? ++run : run;
+    const current = () => seq === routeSeq && mine === run;
     loading = true;
-    if (fresh) { page = 0; done = false; $("#results").innerHTML = skeletonPosters(12); }
+    if (fresh) { page = 0; done = false; observer?.disconnect(); $("#more").innerHTML = ""; $("#results").innerHTML = skeletonPosters(12); }
     const query = new URLSearchParams({ ...filters(), sort: state.sort, year: state.year, page: page + 1 });
     for (const [k, v] of [...query]) if (!v) query.delete(k);
     try {
       const data = await api(`/api/discover?${query}`);
-      if (seq !== routeSeq) return;
+      if (!current()) return;
       const grid = $("#results");
       if (fresh || page === 0) grid.innerHTML = "";
       if (!data.items.length && page === 0) {
@@ -1570,8 +1630,12 @@ async function discoverView() {
         observer.observe($("#more"));
       }
     } catch (e) {
-      if ($("#results")) $("#results").innerHTML = `<div class="error-box">${esc(e.message)}</div>`;
-    } finally { loading = false; }
+      if (!current()) return;
+      observer?.disconnect();  // or it would keep trying by itself
+      if (page === 0) $("#results").innerHTML = "";
+      $("#more").innerHTML = `<div class="error-box">${esc(e.message)}</div><button class="block" id="load-more">Try again</button>`;
+      $("#load-more").addEventListener("click", () => load(page === 0));
+    } finally { if (mine === run) loading = false; }
   };
   // Filters change the results in place and the address (so Back and sharing work), without a page reload
   const apply = () => {
@@ -1601,7 +1665,7 @@ async function discoverView() {
   for (const b of $$("[data-sort]")) {
     b.addEventListener("click", () => {
       state.sort = b.dataset.sort;
-      for (const x of $$("[data-sort]")) x.classList.toggle("on", x === b);
+      for (const x of $$("[data-sort]")) { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); }
       apply();
     });
   }
@@ -1620,7 +1684,7 @@ const STATUS_TEXT = { RELEASING: "Airing now", FINISHED: "Finished", NOT_YET_REL
 
 // One anime's page: what it is, where it fits, and more like it. "Find episodes" leads to downloading.
 async function animeView() {
-  const p = params();
+  const p = params(), seq = routeSeq;
   view.innerHTML = `
     <div class="show-hero"><div class="backdrop skel"></div>
       <div class="hero"><div class="art skel"></div>
@@ -1628,9 +1692,12 @@ async function animeView() {
   let a;
   try { a = await api(`/api/anime/${encodeURIComponent(p.id)}`); }
   catch (e) {
+    if (seq !== routeSeq) return;
     view.innerHTML = `<div class="error-box">${esc(e.message)}</div><a class="btn" href="#/discover">Back to Discover</a>`;
     return;
   }
+  if (seq !== routeSeq) return;  // you've gone to another page meanwhile
+  pageTitle(showTitle(a));
   const searchName = a.english || a.romaji || a.title;
   const started = a.start?.[0] ? [a.start[1] && MONTHS[a.start[1] - 1], a.start[0]].filter(Boolean).join(" ") : "";
   const facts = [
@@ -1678,7 +1745,7 @@ async function animeView() {
       : `<p class="muted">No recommendations yet. <a href="#/discover?genre=${encodeURIComponent((a.genres || [])[0] || "")}">Browse ${esc((a.genres || [])[0] || "similar")} anime</a> instead.</p>`}`;
 
   $("#back").addEventListener("click", () => (history.length > 1 ? history.back() : (location.hash = "#/")));
-  $("#syn")?.addEventListener("click", (e) => e.target.classList.toggle("clamp"));
+  bindSynopsis();
   $("#again")?.addEventListener("click", (e) => surprise(e.currentTarget, again));
   for (const id of ["related", "similar"]) if ($(`#${id}`)) lazyImages($(`#${id}`), $(`#${id}`));
   for (const b of $$("[data-shelf]")) {
@@ -1692,6 +1759,21 @@ async function animeView() {
     $("#inlib").innerHTML = `<div class="libbox">${icon("check")}<div><b>In your library</b>${where ? ` <span class="muted">${esc(where)}</span>` : ""}
       ${have ? `<div class="small">${esc(have)}</div>` : ""}</div></div>`;
   });
+}
+
+// A long synopsis is cut to three lines, with a button for the rest
+function bindSynopsis() {
+  const text = $("#syn");
+  if (!text || text.scrollHeight <= text.clientHeight + 1) return;
+  text.insertAdjacentHTML("afterend", `<button type="button" class="more-text" aria-expanded="false" aria-controls="syn">Read more</button>`);
+  const button = text.nextElementSibling;
+  const toggle = () => {
+    const open = !text.classList.toggle("clamp");
+    button.textContent = open ? "Show less" : "Read more";
+    button.setAttribute("aria-expanded", open);
+  };
+  button.addEventListener("click", toggle);
+  text.addEventListener("click", () => { if (!getSelection().toString()) toggle(); });
 }
 
 // Search -------------------------------------------------------------------------------
@@ -1719,14 +1801,17 @@ async function searchView() {
     b.addEventListener("click", () => { location.hash = `#/search?q=${encodeURIComponent(q)}${modeParam(b.dataset.mode)}`; });
   }
   if (!q) return;
+  pageTitle(`“${q}”`);
 
+  const seq = routeSeq;
   let results, alsoSearched = [];
   try {
     ({ results, also_searched: alsoSearched = [] } = await api(`/api/search?q=${encodeURIComponent(q)}&dub=${dub}`));
   } catch (e) {
-    $("#results").innerHTML = `<div class="error-box">${esc(e.message)}</div>`;
+    if (seq === routeSeq) $("#results").innerHTML = `<div class="error-box">${esc(e.message)}</div>`;
     return;
   }
+  if (seq !== routeSeq) return;  // you've gone to another page meanwhile
   if (!results.length) { $("#results").innerHTML = `<p class="muted">No results for “${esc(q)}”.</p>`; return; }
 
   const selected = new Set();
@@ -1903,7 +1988,7 @@ function qualitySelect(current) {
 // Show page ------------------------------------------------------------------------------
 
 async function showView() {
-  const p = params();
+  const p = params(), seq = routeSeq;
   const mode = wantMode();
   const dub = mode === "dub";
   view.innerHTML = `
@@ -1920,10 +2005,12 @@ async function showView() {
       prefs || api("/api/settings"),
     ]);
   } catch (e) {
+    if (seq !== routeSeq) return;
     view.innerHTML = `<div class="error-box">${esc(e.message)}</div><a class="btn" href="#/search?q=${encodeURIComponent(p.q || "")}">Back to search</a>`;
     return;
   }
 
+  if (seq !== routeSeq) return;  // you've gone to another page meanwhile
   const meta = data.meta?.meta;
   const seasons = data.seasons;
   const picks = new Map(seasons.map((s) => [s.title, new Set()]));
@@ -1933,6 +2020,7 @@ async function showView() {
   let locationId = locs.locations.find((l) => l.is_default)?.id;
 
   const heading = meta ? showTitle(meta) || data.series_name : data.series_name;
+  pageTitle(heading);
   view.innerHTML = `
     <div class="show-hero">
       <div class="backdrop ${meta?.banner ? "" : "blur"}" style="background-image:url('${esc(meta?.banner || meta?.cover || "")}')"></div>
@@ -1968,7 +2056,7 @@ async function showView() {
     <div class="pad-actionbar"></div>`;
   if (meta?.id) moreLikeThis(meta.id, heading);
 
-  $("#syn")?.addEventListener("click", (e) => e.target.classList.toggle("clamp"));
+  bindSynopsis();
   for (const b of $$("[data-mode]")) {
     b.addEventListener("click", () => { location.hash = `#/show?q=${encodeURIComponent(p.q)}&i=${p.i}&t=${encodeURIComponent(p.t)}${modeParam(b.dataset.mode)}`; });
   }
@@ -2016,13 +2104,15 @@ async function showView() {
   };
 
   const renderTabs = () => {
-    $("#tabs").innerHTML = seasons.map((s, i) => {
+    const next = document.createElement("div");
+    next.innerHTML = seasons.map((s, i) => {
       const n = picks.get(s.title).size;
       return `<button class="tab ${i === active ? "on" : ""}" role="tab" data-tab="${i}" aria-selected="${i === active}">
         <span>${s.special ? "Special" : `Season ${s.season}`}${s.part > 1 ? ` · Part ${s.part}` : ""}</span>
         <small>${s.episodes.length} eps${n ? ` · <span class="count">${n} picked</span>` : ""}</small></button>`;
     }).join("");
-    for (const t of $$("[data-tab]")) t.addEventListener("click", () => { active = Number(t.dataset.tab); renderTabs(); renderSeason(); });
+    morphChildren($("#tabs"), next);  // patched, so the tab you pressed keeps the focus
+    for (const t of $$("[data-tab]")) t.onclick = () => { active = Number(t.dataset.tab); renderTabs(); renderSeason(); };
     updateBar();
   };
 
@@ -2038,7 +2128,8 @@ async function showView() {
           <label class="field"><span>Save as season</span><input type="number" min="0" max="99" id="season-no" value="${s.season}"></label>
           <label class="field"><span>Episode offset</span><input type="number" min="0" id="offset" value="${s.offset}"></label>
         </div>
-        ${s.part > 1 || s.offset ? `<p class="hint" style="margin-top:-.5rem">Part ${s.part} continues the season: offset ${s.offset} saves episode 1 as E${String(s.offset + 1).padStart(2, "0")}.</p>` : ""}
+        ${s.special && s.offset ? `<p class="hint" style="margin-top:-.5rem">Movies and specials share one folder, so this one is numbered after the others: offset ${s.offset} saves episode 1 as E${String(s.offset + 1).padStart(2, "0")}.</p>`
+          : s.part > 1 || s.offset ? `<p class="hint" style="margin-top:-.5rem">Part ${s.part} continues the season: offset ${s.offset} saves episode 1 as E${String(s.offset + 1).padStart(2, "0")}.</p>` : ""}
         <div class="row" style="margin-bottom:.75rem">
           <button class="small" data-sel="all">All</button>
           <button class="small" data-sel="none">None</button>
@@ -2068,6 +2159,7 @@ async function showView() {
         if (b.dataset.sel === "all") s.episodes.forEach((e) => chosen.add(e));
         if (b.dataset.sel === "missing") s.episodes.filter((e) => !have.has(e)).forEach((e) => chosen.add(e));
         renderSeason(); renderTabs();
+        $(`[data-sel="${b.dataset.sel}"]`).focus({ preventScroll: true });
       });
     }
     $("#range").addEventListener("submit", (ev) => {
@@ -2103,6 +2195,7 @@ async function showView() {
       }));
       if (!r) return;
       queuedToast(r);
+      if (seq !== routeSeq) return;
       for (const set of picks.values()) set.clear();
       renderSeason(); renderTabs();
     } catch (e) { toast(e.message, true); }
@@ -2200,8 +2293,8 @@ async function downloadsView() {
   view.innerHTML = `
     <div class="section-head"><h1>Downloads</h1>${tab === "queue" && can.download() ? `<button class="small" id="clear">${can.admin() ? "Clear finished" : "Clear my finished"}</button>` : ""}</div>
     <div class="segmented" role="tablist" style="margin-bottom:1rem">
-      <button type="button" class="${tab === "queue" ? "on" : ""}" data-tabto="queue">Queue</button>
-      <button type="button" class="${tab === "following" ? "on" : ""}" data-tabto="following">Following</button>
+      <button type="button" role="tab" aria-selected="${tab === "queue"}" class="${tab === "queue" ? "on" : ""}" data-tabto="queue">Queue</button>
+      <button type="button" role="tab" aria-selected="${tab === "following"}" class="${tab === "following" ? "on" : ""}" data-tabto="following">Following</button>
     </div>
     ${tab === "queue" ? `<div id="speed" class="speed-line" hidden></div>` : ""}
     <div id="queue" data-view="${tab}">${loading()}</div>`;
@@ -2213,9 +2306,11 @@ async function downloadsView() {
     return;
   }
   $("#clear")?.addEventListener("click", async () => {
-    const r = await api("/api/queue/clear-finished", { method: "POST" });
-    toast(`Removed ${r.removed} finished ${r.removed === 1 ? "batch" : "batches"}`);
-    renderQueue();
+    try {
+      const r = await api("/api/queue/clear-finished", { method: "POST" });
+      toast(r.removed ? `Removed ${r.removed} finished ${r.removed === 1 ? "season" : "seasons"} from the list. The files stay` : "Nothing finished to clear");
+      renderQueue();
+    } catch (err) { toast(err.message, true); }
   });
   queueState = null;
   bindQueueActions($("#queue"));
@@ -2238,14 +2333,15 @@ async function renderFollowing() {
     el.innerHTML = `<div class="card muted">You're not following anything yet. Open a show and tap <b>Follow</b> to keep it up to date automatically.</div>`;
     return;
   }
-  el.innerHTML = data.follows.map((f) => {
+  const next = document.createElement("div");
+  next.innerHTML = data.follows.map((f) => {
     const mine = data.admin || f.created_by === data.me;
     const [label, cls] = f.status === "paused" ? ["Paused", "warn"] : AIRING[f.airing_status] || ["Checking…", ""];
     const next = f.status === "paused" ? "Paused, not checking"
       : f.airing_status === "RELEASING" && f.next_episode && f.next_airing_at
         ? `Episode ${f.next_episode} airs ${relTime(f.next_airing_at)}`
         : f.airing_status === "FINISHED" ? "All episodes have aired; still watching for late uploads and new seasons" : "";
-    return `<div class="batch" data-follow="${f.id}">
+    return `<div class="batch" data-follow="${f.id}" data-key="f${f.id}">
       <div class="batch-head" style="cursor:default">
         <div class="grow">
           <b>${esc(f.series_name)} · S${String(f.season).padStart(2, "0")}</b>
@@ -2264,6 +2360,8 @@ async function renderFollowing() {
       </div>` : ""}
     </div>`;
   }).join("");
+  applyTips(next);
+  morphChildren(el, next);  // patched, so a refresh doesn't take the focus or restart animations
   for (const b of $$("[data-f]")) {
     b.onclick = async () => {
       const id = Number(b.closest("[data-follow]").dataset.follow);
@@ -2336,18 +2434,19 @@ function drawQueue() {
 
 function batchHTML(b, mine) {
   const total = b.items.length;
-  const progress = b.items.reduce((n, i) => n + (i.status === "done" ? 100 : i.status === "running" ? i.progress : 0), 0) / Math.max(total, 1);
+  const progress = b.items.reduce((n, i) => n + (["done", "skipped"].includes(i.status) ? 100 : i.status === "running" ? i.progress : 0), 0) / Math.max(total, 1);
   const open = expanded.has(b.id) || b.counts.running > 0 && !expanded.has(-b.id);
   const state = b.counts.running ? `<span class="pill accent">Downloading</span>`
     : b.counts.queued ? `<span class="pill">Queued</span>`
     : b.counts.failed ? `<span class="pill bad">${b.counts.failed} failed</span>`
+    : b.counts.cancelled === total ? `<span class="pill warn">Cancelled</span>`
     : `<span class="pill ok">Done</span>`;
   return `<div class="batch" data-batch="${b.id}" data-key="b${b.id}">
-    <div class="batch-head" data-toggle="${b.id}" aria-expanded="${open}">
+    <div class="batch-head" data-toggle="${b.id}" role="button" tabindex="0" aria-expanded="${open}">
       <div class="grow">
         <b>${esc(b.series_name)} · S${String(b.season).padStart(2, "0")}</b>
         <div class="muted small">${esc(b.title)}</div>
-        <div class="muted small">${b.counts.done}/${total} episodes · ${esc(MODE_LABEL[b.mode] || b.mode)} · ${esc(b.location || "?")}${b.owner ? ` · by ${esc(b.owner)}` : ""}${b.follow_id ? ` · <span class="pill accent">auto</span>` : ""}</div>
+        <div class="muted small">${b.counts.done + b.counts.skipped}/${total} episodes · ${esc(MODE_LABEL[b.mode] || b.mode)} · ${esc(b.location || "?")}${b.owner ? ` · by ${esc(b.owner)}` : ""}${b.follow_id ? ` · <span class="pill accent">auto</span>` : ""}</div>
         <div class="progress ${b.active ? "" : "done"}" style="margin-top:.4rem"><i style="width:${progress.toFixed(1)}%"></i></div>
       </div>
       ${state}
@@ -2382,6 +2481,9 @@ function batchHTML(b, mine) {
 
 // One set of click handlers for the whole list, so patching rows never needs to rebind them
 function bindQueueActions(el) {
+  el.addEventListener("keydown", (e) => {
+    if (e.target.matches("[data-toggle]") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); }
+  });
   el.addEventListener("click", async (e) => {
     const head = e.target.closest("[data-toggle]");
     const b = e.target.closest("[data-b]"), i = e.target.closest("[data-i]");
@@ -3904,6 +4006,7 @@ async function settingsView() {
   const wanted = params().s;
   const current = sections.find((x) => x.id === wanted) || null;
   const shown = current || sections[0];  // wide screens always show one
+  if (current) pageTitle(`${current.title} · Settings`);
   view.innerHTML = `
     <div class="settings ${current ? "has-section" : ""}">
       <nav class="settings-nav" id="settings-nav" aria-label="Settings sections">
@@ -3913,7 +4016,7 @@ async function settingsView() {
           <span class="grow"><b>${x.title}</b><small data-desc="${x.id}">${x.desc}</small></span>
           ${icon("arrow", "sn-chevron")}</a>`).join("")}
       </nav>
-      <section class="settings-pane" id="settings-pane" aria-live="polite">
+      <section class="settings-pane" id="settings-pane">
         <a class="btn small ghost sn-back" href="#/settings">${icon("back")}Settings</a>
         <h1 class="sn-title">${shown.title}</h1>
         <div id="section">${loading()}</div>

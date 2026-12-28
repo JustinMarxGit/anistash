@@ -416,6 +416,7 @@ async def get_settings(user=VIEWER):
 async def put_settings(request: Request, data: dict = Body(...), user=ADMIN):
     result = setup.save_defaults(data)
     if "mal_client_id" in data:
+        db.execute("DELETE FROM cache WHERE key LIKE 'mal:%'")  # with the old ID's "rejected" answer
         recommend.forget()
     auth.audit(user["username"], "settings_changed", ", ".join(sorted(data)), client_ip(request))
     return result
@@ -426,6 +427,7 @@ async def put_mediaserver(request: Request, kind: str = Body("none"), url: str =
                           token: str | None = Body(None), library_id: str | None = Body(None),
                           library_name: str = Body(""), user=ADMIN):
     setup.save_media_server(kind, url, token or None, library_id, library_name)
+    recommend.forget()
     auth.audit(user["username"], "media_server_changed", kind, client_ip(request))
     return setup.public_settings()
 
@@ -917,7 +919,7 @@ async def enqueue(request: Request, series_name: str = Body(...), location_id: i
         # 503, not 409: the page treats 409 as "finish setup first"
         raise HTTPException(503, locations.down_message(locations.get(location_id)))
     await asyncio.gather(*(all_episodes(e) for e in entries if e.get("episodes") == "all"))
-    result = jobs.enqueue(series_name, location_id, mode, quality, entries, created_by=user["id"])
+    result = jobs.enqueue(series_name, location_id, mode, quality, entries, created_by=user["id"], share_up=share == "ok")
     if share == "waiting":
         result["warning"] = (f"{locations.get(location_id)['name']} isn't connected right now. AniStash is reconnecting "
                              "it; the episodes wait until it's back.")

@@ -360,7 +360,7 @@ pick_template() {
     TEMPLATE="$(pveam available --section system | awk '{print $2}' | grep -E "^debian-${want}(\.[0-9]+)*-standard_.*_amd64\.tar\.(zst|gz|xz)$" | sort -V | tail -n1 || true)"
     [[ -n $TEMPLATE ]] || { msg_error "No Debian $OS_VERSION template found in pveam."; exit 1; }
     msg_ok "Template ${BL}$TEMPLATE${GN}"
-    if ! pveam list "$TEMPLATE_STORAGE" | grep -q "$TEMPLATE"; then
+    if ! grep -q "$TEMPLATE" < <(pveam list "$TEMPLATE_STORAGE"); then
         msg_info "Downloading $TEMPLATE"
         run pveam download "$TEMPLATE_STORAGE" "$TEMPLATE"
         msg_ok "Downloaded the template"

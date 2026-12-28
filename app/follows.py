@@ -122,7 +122,12 @@ def check_soon(follow_id: int) -> None:
 
 
 def remove(follow_id: int) -> None:
-    get(follow_id)
+    row = get(follow_id)
+    # The show's other seasons may be looking out for new ones: this one isn't new, it's unwanted
+    for other in db.query("SELECT id, ignored_titles FROM follows WHERE series_name = ? AND mode = ? AND id != ?",
+                          (row["series_name"], row["mode"], follow_id)):
+        ignored = {*json.loads(other["ignored_titles"]), *json.loads(row["ignored_titles"]), row["title"]}
+        db.execute("UPDATE follows SET ignored_titles = ? WHERE id = ?", (json.dumps(sorted(ignored)), other["id"]))
     db.execute("DELETE FROM follows WHERE id = ?", (follow_id,))
 
 
@@ -157,6 +162,13 @@ async def check(follow_id: int) -> str:
     row = get(follow_id)
     dub = row["mode"] == "dub"
     t = now()
+    share = await locations.state(row["location_id"])
+    if share != "ok":
+        # An unmounted share looks like an empty folder, and the whole season would be queued again
+        summary = f"Waiting for {locations.get(row['location_id'])['name']} to reconnect"
+        db.execute("UPDATE follows SET last_checked = ?, next_check = ?, last_result = ? WHERE id = ?",
+                   (t, t + (HOUR if share == "gave_up" else HOUR // 6), summary, follow_id))
+        return summary
     try:
         index = await anicli.resolve_index(row["query"], row["result_index"], row["title"], dub, fresh=True)
         available = await anicli.episodes(row["query"], index, dub, fresh=True)
@@ -231,15 +243,22 @@ async def find_new_seasons(follow_id: int) -> list[dict]:
         return []
     followed = {r["title"] for r in db.query("SELECT title FROM follows WHERE series_name = ? AND mode = ?",
                                               (row["series_name"], row["mode"]))}
+    ignored = set(json.loads(row["ignored_titles"]))
     added = []
     for entry in data["seasons"]:
         newer = entry["season"] > row["season"] or (entry["season"] == row["season"] and entry["part"] > 1
                                                      and entry["title"] != row["title"])
-        if entry["special"] or not newer or entry["title"] in followed:
+        if entry["special"] or not newer or entry["title"] in followed or entry["title"] in ignored:
+            continue
+        # A later part continues the numbering of the earlier ones, which isn't known until all of them have
+        # episodes. Following it now would save it over part 1 for good; tomorrow's look tries again
+        if entry["part"] > 1 and any(not e.get("episodes") for e in data["seasons"]
+                                     if e["season"] == entry["season"] and not e["special"] and e["part"] <= entry["part"]):
             continue
         try:
             follow = await create(entry, row["series_name"], row["location_id"], row["mode"], row["quality"],
                                   row["created_by"], new_seasons=bool(row["new_seasons"]))
+            db.execute("UPDATE follows SET ignored_titles = ? WHERE id = ?", (row["ignored_titles"], follow["id"]))
         except FollowError:
             continue
         log.info("Found a new season of %s: %s", row["series_name"], entry["title"])

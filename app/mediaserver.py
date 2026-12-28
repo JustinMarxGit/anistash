@@ -26,6 +26,7 @@ _pending: set[str] = set()
 _pending_batches: set[int] = set()
 _library_refresh = False
 _timer: asyncio.Task | None = None
+_flushing: asyncio.Task | None = None  # the scan request being sent
 
 
 class MediaServerError(Exception):
@@ -216,8 +217,11 @@ def notify(paths: list[str], location, batch_id: int) -> None:
 
 
 async def _flush_later() -> None:
+    global _flushing
     await asyncio.sleep(DEBOUNCE)
-    await flush()
+    # On its own, so another episode finishing right now (which restarts this timer) can't cut the request off
+    _flushing = asyncio.create_task(flush())
+    await asyncio.shield(_flushing)
 
 
 async def _scan(kind: str, library_id: str, folders: list[str], whole_library: bool) -> None:

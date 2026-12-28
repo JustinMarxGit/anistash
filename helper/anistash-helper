@@ -38,6 +38,10 @@ NFS_OPTIONS = re.compile(r"^[A-Za-z0-9_=.,:\-]{0,200}$")
 # Written to a line-based credentials file, so only line breaks and NUL are a problem
 USERNAME = re.compile(r"^[^\r\n\x00]{0,256}$")
 DOMAIN = re.compile(r"^[^\r\n\x00]{0,256}$")
+# Mount options that would let files on the share act as root here, or mount something else entirely
+NFS_FORBIDDEN = {"suid", "dev", "exec", "bind", "rbind", "move", "remount", "defaults"}
+# Put last, where they win over anything before them: a share only ever holds video files
+SAFE_MOUNT = ["nosuid", "nodev", "noexec"]
 SMB_VERSIONS = {"", "default", "3.1.1", "3.0", "2.1", "2.0", "1.0"}
 
 
@@ -94,6 +98,16 @@ def app_ids():
     return user.pw_uid, user.pw_gid
 
 
+def mounted_server(loc_id):
+    """The SMB server a location's saved mount points at, or None."""
+    try:
+        with open(f"{UNIT_DIR}/{unit_name(loc_id)}") as f:
+            match = re.search(r"^What=//([^/\n]+)/", f.read(), re.MULTILINE)
+    except OSError:
+        return None
+    return match.group(1) if match else None
+
+
 def mount(spec):
     loc_id = location_id(spec.get("id"))
     kind = spec.get("type")
@@ -116,7 +130,9 @@ def mount(spec):
             if not isinstance(password, str) or "\n" in password or "\r" in password or "\0" in password:
                 raise Invalid("Password can't contain line breaks")
         elif os.path.exists(creds):
-            # Editing without re-entering the password keeps the saved one
+            # Editing without re-entering the password keeps the saved one, but it's never sent to another server
+            if (mounted_server(loc_id) or server).lower() != server.lower():
+                raise Invalid("The server address changed, so enter the password again")
             with open(creds) as f:
                 saved = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
             password = saved.get("password", "")
@@ -138,10 +154,15 @@ def mount(spec):
         export = check(NFS_EXPORT, spec.get("export", ""), "Export path")
         extra = check(NFS_OPTIONS, spec.get("options", ""), "NFS options")
         what = f"{server}:{export}"
-        options += [o for o in extra.split(",") if o]
+        extra = [o for o in extra.split(",") if o]
+        refused = sorted({o for o in extra if o.split("=")[0].lower() in NFS_FORBIDDEN})
+        if refused:
+            raise Invalid(f"NFS options can't include {', '.join(refused)}")
+        options += extra
         fstype = "nfs"
     else:
         raise Invalid("Mount type must be smb or nfs")
+    options += SAFE_MOUNT
 
     os.makedirs(where, exist_ok=True)
     unit = f"""[Unit]
@@ -203,17 +224,38 @@ def remount(loc_id):
     done()
 
 
+def make_folder(path, uid, gid):
+    """Creates `path` (and its parents) and gives the last folder to uid. Links are never followed: the
+    app user owns folders in here, and could point one at a system folder to have that handed over."""
+    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    created = False
+    try:
+        for part in path.strip("/").split("/"):
+            try:
+                os.mkdir(part, 0o755, dir_fd=fd)
+                created = True
+            except FileExistsError:
+                created = False
+            inner = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = inner
+        if created:
+            os.fchown(fd, uid, gid)
+    except OSError as exc:
+        raise Invalid(f"Couldn't create {path}: {exc.strerror}. Folders behind a link have to exist already")
+    finally:
+        os.close(fd)
+    return created
+
+
 def prepare_local(spec):
     path = os.path.normpath(spec.get("path", ""))
     if not path.startswith("/") or ".." in path.split("/") or not (path + "/").startswith(LOCAL_PATH_PREFIXES):
         raise Invalid("Local folders must be under " + ", ".join(LOCAL_PATH_PREFIXES))
     if path.startswith(MOUNT_ROOT + "/"):
         raise Invalid(f"{MOUNT_ROOT} is reserved for network shares")
-    uid, gid = app_ids()
-    created = not os.path.exists(path)
-    os.makedirs(path, exist_ok=True)
-    if created:
-        os.chown(path, uid, gid)
+    # A folder that's already there is used as it is, links and all; nothing about it changes
+    created = False if os.path.isdir(path) else make_folder(path, *app_ids())
     done(path=path, created=created)
 
 

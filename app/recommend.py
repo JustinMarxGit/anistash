@@ -284,6 +284,8 @@ async def _taste_media(titles: list[str]) -> list[dict]:
         try:
             resp = await net.client("anilist").post(
                 anilist.URL, json={"query": query, "variables": {f"s{i}": t for i, t in enumerate(batch)}})
+            if resp.status_code not in (200, 404):  # 404: one of the titles isn't known, the rest are there
+                raise ValueError(f"HTTP {resp.status_code}")  # busy: ask again next time, don't remember "nothing"
             body = resp.json()
         except Exception as exc:
             log.warning("AniList taste lookup failed: %s", exc)

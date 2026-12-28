@@ -120,10 +120,11 @@ async def episodes_for(entries: list[dict], dub: bool) -> None:
 
 
 def set_offsets(entries: list[dict]) -> None:
-    """Later parts of a season continue the numbering of earlier ones (S03E13 onward)."""
+    """Later parts of a season continue the numbering of earlier ones (S03E13 onward). Movies and
+    specials all share season 0, so they follow on from each other too instead of all being S00E01."""
     total: dict[int, int] = {}
     for entry in entries:
         numbers = [int(e) for e in entry.get("episodes", []) if e.isdigit()]
         restarts = bool(numbers) and min(numbers) == 1
-        entry["offset"] = total.get(entry["season"], 0) if entry["part"] > 1 and restarts else 0
+        entry["offset"] = total.get(entry["season"], 0) if (entry["part"] > 1 or entry.get("special")) and restarts else 0
         total[entry["season"]] = entry["offset"] + (max(numbers) if numbers else 0)

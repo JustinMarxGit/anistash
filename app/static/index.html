@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip" href="#view">Skip to the page</a>
   <!-- Line icons, used as <svg class="i"><use href="#i-name"/></svg> -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
@@ -79,7 +80,8 @@
     </nav>
   </header>
   <div id="banner" class="banner" hidden></div>
-  <main id="view" class="view" aria-live="polite"></main>
+  <main id="view" class="view" tabindex="-1"></main>
+  <div id="page-name" class="sr-only" role="status"></div>
   <div id="toasts" class="toasts" role="status"></div>
   <script src="/static/app.js" type="module"></script>
 </body>

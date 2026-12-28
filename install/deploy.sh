@@ -49,6 +49,11 @@ install -m 0440 -o root -g root "$sudoers" /etc/sudoers.d/anistash
 rm -f "$sudoers"
 
 install -m 0644 "$APP"/install/systemd/*.service "$APP"/install/systemd/*.timer /etc/systemd/system/
+# Shares added before 2.3 get the safer mount options too (they apply the next time it's mounted)
+for unit in /etc/systemd/system/mnt-anistash-loc*.mount; do
+    [[ -f $unit ]] || continue
+    grep -q '^Options=.*nosuid,nodev,noexec$' "$unit" || sed -i 's/^Options=.*/&,nosuid,nodev,noexec/' "$unit"
+done
 systemctl daemon-reload
 systemctl enable --quiet anistash.service anistash-tools-update.timer
 systemctl start --quiet anistash-tools-update.timer

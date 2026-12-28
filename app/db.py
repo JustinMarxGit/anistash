@@ -251,6 +251,8 @@ MIGRATIONS = [
     ("locations", "mount_error", "TEXT NOT NULL DEFAULT ''"),
     ("locations", "mount_checked", "INTEGER NOT NULL DEFAULT 0"),
     ("items", "bytes", "INTEGER NOT NULL DEFAULT 0"),
+    # Seasons of the show someone unfollowed, so looking for new seasons doesn't follow them again
+    ("follows", "ignored_titles", "TEXT NOT NULL DEFAULT '[]'"),
 ]
 
 

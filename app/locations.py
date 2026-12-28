@@ -393,6 +393,10 @@ async def remove(location_id: int) -> None:
         "WHERE batches.location_id = ? AND items.status IN ('queued', 'running')", (location_id,))
     if busy["n"]:
         raise LocationError(f"{busy['n']} queued download(s) still use this location. Cancel them first.")
+    followed = db.query("SELECT series_name FROM follows WHERE location_id = ? ORDER BY series_name", (location_id,))
+    if followed:
+        names = ", ".join(dict.fromkeys(f["series_name"] for f in followed))
+        raise LocationError(f"New episodes of followed shows are saved here ({names}). Unfollow them first.")
     if row["type"] != "local":
         await _helper("unmount", str(location_id))
     with db.tx() as conn:

@@ -5,6 +5,22 @@ Newest first. Add an entry here for every release (with the VERSION bump).
 
 CHANGELOG = [
     {
+        "version": "2.3.0",
+        "title": "Sturdier and safer",
+        "items": [
+            "Security: the part of AniStash that runs as root no longer follows links or allows special files on "
+            "shares, and guessing Jellyfin passwords many at a time runs into the lockout. Please update.",
+            "Following: episodes you cancelled stay cancelled after you clear the list, a season you unfollowed "
+            "doesn't come back, and nothing is downloaded again because the NAS was off for a moment.",
+            "Downloads: Cancel works until the very end, Retry right after Cancel starts cleanly, and a restart or "
+            "update picks up where it was. Movies and specials of one show no longer overwrite each other.",
+            "Pages that load slowly don't take over the page you went to meanwhile, and Discover always shows "
+            "the filters you picked last.",
+            "On phones, titles are readable on any artwork and Discover's sorting and filters fit the screen.",
+            "Everything works from the keyboard: Esc closes windows, and it's always visible where you are.",
+        ],
+    },
+    {
         "version": "2.2.0",
         "title": "Auto downloads at once",
         "items": [

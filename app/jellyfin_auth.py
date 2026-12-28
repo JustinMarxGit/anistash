@@ -14,6 +14,8 @@ import asyncio
 import logging
 import secrets
 import time
+from collections import Counter
+from contextlib import contextmanager
 
 from . import auth, config, db, mediaserver, net
 
@@ -70,6 +72,25 @@ async def authenticate(username: str, password: str) -> dict | None:
     return _user(data.get("User") or {})
 
 
+_checking: Counter = Counter()  # sign-ins waiting for Jellyfin's answer, per name and per address
+
+
+@contextmanager
+def _one_attempt(username: str, ip: str):
+    """Counts a sign-in as a failure until Jellyfin has answered, so guesses sent all at once
+    can't slip past the lockout before the first one is recorded."""
+    keys = (f"user:{username.lower()}", f"ip:{ip}")
+    auth.check_lock(username, ip, dict(_checking))
+    _checking.update(keys)
+    try:
+        yield
+    finally:
+        for key in keys:
+            _checking[key] -= 1
+            if not _checking[key]:
+                del _checking[key]
+
+
 async def login(username: str, password: str, ip: str = "", user_agent: str = "") -> str:
     """Sign-in for everyone: AniStash accounts check their own password, Jellyfin accounts (and
     names AniStash doesn't know, when Jellyfin is set up) are checked with Jellyfin."""
@@ -77,8 +98,8 @@ async def login(username: str, password: str, ip: str = "", user_agent: str = ""
     row = auth.find_user(username)
     if (row is not None and row["auth_source"] == "local") or not available() or not username or not password:
         return await asyncio.to_thread(auth.login, username, password, ip, user_agent)
-    auth.check_lock(username, ip)
-    found = await authenticate(username, password)
+    with _one_attempt(username, ip):
+        found = await authenticate(username, password)
     if found is None or not found["id"]:
         auth.fail(username, ip, "Jellyfin password")
         raise auth.AuthError(auth.WRONG)

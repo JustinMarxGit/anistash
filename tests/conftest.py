@@ -56,6 +56,7 @@ def isolated(tmp_path, monkeypatch, fake_video, fake_dub_video):
     jobs._paused.clear()
     jobs._phase.clear()
     jobs._running.clear()
+    getattr(jobs, "_stopped", set()).clear()
     jobs._ctl = None
     autotune._meters.clear()
     autotune._arrived = 0

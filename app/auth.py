@@ -130,12 +130,15 @@ def _recent_failures(key: str, now: int) -> list[int]:
                                       (key, now - LOCK_WINDOW))]
 
 
-def locked_for(username: str, ip: str) -> int:
-    """Seconds until another login attempt is allowed (0 = allowed now)."""
+def locked_for(username: str, ip: str, pending: dict[str, int] | None = None) -> int:
+    """Seconds until another login attempt is allowed (0 = allowed now). `pending`: attempts per
+    key still being checked, which count as failures for now."""
     now = int(time.time())
     wait = 0
     for key, limit in ((f"user:{username.lower()}", USER_LIMIT), (f"ip:{ip}", IP_LIMIT)):
         failures = _recent_failures(key, now)
+        if pending and pending.get(key):
+            failures += [now] * pending[key]
         if len(failures) >= limit:
             wait = max(wait, failures[-limit] + LOCK_WINDOW - now)
     return max(wait, 0)
@@ -266,8 +269,8 @@ def create_session(user_id: int, ip: str = "", user_agent: str = "") -> str:
 WRONG = "Wrong username or password."
 
 
-def check_lock(username: str, ip: str) -> None:
-    wait = locked_for(username, ip)
+def check_lock(username: str, ip: str, pending: dict[str, int] | None = None) -> None:
+    wait = locked_for(username, ip, pending)
     if wait:
         audit(username or "-", "login_locked", "", ip)
         raise AuthError(f"Too many failed logins. Try again in {max(1, wait // 60)} minute(s).")

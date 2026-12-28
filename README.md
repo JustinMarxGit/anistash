@@ -268,7 +268,9 @@ How it's protected:
 
 Locked out? In the container console, run `anistash-setup --reset-password`. It sets a new password and lifts the lockout.
 
-For access from outside your home network, put AniStash behind a reverse proxy with HTTPS (the session cookie is marked `Secure` automatically when it sees HTTPS).
+For access from outside your home network, put AniStash behind a reverse proxy with HTTPS (the session cookie is marked `Secure` automatically when it sees HTTPS). If the proxy runs on another machine, add
+`FORWARDED_ALLOW_IPS=<the proxy's IP>` to `/etc/anistash/anistash.env` and restart AniStash. Without it everyone appears
+to come from the proxy's address, and one person's wrong passwords can lock everybody out.
 
 ## Updates
 

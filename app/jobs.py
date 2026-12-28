@@ -8,6 +8,7 @@ HLS fragment writes and Jellyfin never sees half-written files.
 """
 
 import asyncio
+import json
 import logging
 import os
 import shutil
@@ -23,6 +24,7 @@ _running: dict[int, asyncio.subprocess.Process | None] = {}
 _tasks: set[asyncio.Task] = set()
 _wake = asyncio.Event()
 _phase: dict[int, str] = {}  # running item -> "download" (finding a stream, downloading) or "finishing"
+_stopped: set[int] = set()  # running items whose current run was cancelled, even if they've been retried since
 _ctl: autotune.Controller | None = None
 
 
@@ -60,11 +62,13 @@ def existing_episodes(location_id: int | None, series: str, season: int, title: 
 
 
 def enqueue(series_name: str, location_id: int, mode: str, quality: str, entries: list[dict],
-            created_by: int | None = None, follow_id: int | None = None, always_skip_existing: bool = False) -> dict:
+            created_by: int | None = None, follow_id: int | None = None, always_skip_existing: bool = False,
+            share_up: bool = True) -> dict:
     """Queues seasons. Each entry: {query, index, title, season, offset, episodes: [...]}.
 
     Episodes that are already queued, or already downloaded when skip_existing is on,
-    are left out and counted in the result.
+    are left out and counted in the result. With share_up=False the folders aren't looked at (a share
+    that's down looks empty, or hangs); each episode is checked again when its turn comes.
     """
     series_name = series_name.strip()
     if not series_name:
@@ -87,7 +91,7 @@ def enqueue(series_name: str, location_id: int, mode: str, quality: str, entries
             "WHERE batches.series_name = ? AND batches.season = ? AND batches.title = ? AND items.status IN ('queued', 'running')",
             (series_name, season, entry["title"]))}
         on_disk = (existing_episodes(location_id, series_name, season, entry["title"], episodes, offset)
-                   if skip_existing else set())
+                   if skip_existing and share_up else set())
         todo = [e for e in episodes if e not in queued and e not in on_disk]
         skipped_queued += len([e for e in episodes if e in queued])
         skipped_existing += len([e for e in episodes if e in on_disk and e not in queued])
@@ -169,8 +173,17 @@ def _set_item(item_id: int, **fields) -> None:
     db.execute(f"UPDATE items SET {cols} WHERE id = ?", (*fields.values(), item_id))
 
 
+def _settle(item_id: int, **fields) -> None:
+    """The result of a run. Not for an item that was cancelled and queued again meanwhile: that waits for its own run."""
+    fields["updated_at"] = now()
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    db.execute(f"UPDATE items SET {cols} WHERE id = ? AND status IN ('running', 'cancelled')", (*fields.values(), item_id))
+
+
 def cancel_item(item_id: int) -> None:
     proc = _running.get(item_id)
+    if item_id in _running:
+        _stopped.add(item_id)
     db.execute("UPDATE items SET status = 'cancelled', detail = '' WHERE id = ? AND status IN ('queued', 'running')", (item_id,))
     if proc and proc.returncode is None:
         anicli._kill(proc)
@@ -216,12 +229,26 @@ def move(table: str, row_id: int, direction: str) -> None:
         conn.execute(f"UPDATE {table} SET position = ? WHERE id = ?", (a, other["id"]))
 
 
+def _remember_for_follows(conn, batch_ids: list[int]) -> None:
+    """A follow knows which episodes it already dealt with from its downloads. Before those are deleted
+    it notes them down, or it would queue what you cancelled (or watched and deleted) all over again."""
+    for batch_id in batch_ids:
+        row = conn.execute("SELECT follows.id, follows.skip_episodes FROM batches JOIN follows ON follows.id = batches.follow_id "
+                           "WHERE batches.id = ?", (batch_id,)).fetchone()
+        if not row:
+            continue
+        handled = [r[0] for r in conn.execute("SELECT episode FROM items WHERE batch_id = ? AND status != 'failed'", (batch_id,))]
+        skip = list(dict.fromkeys(json.loads(row[1]) + handled))
+        conn.execute("UPDATE follows SET skip_episodes = ? WHERE id = ?", (json.dumps(skip), row[0]))
+
+
 def clear_finished(user_id: int | None = None) -> int:
     """Removes finished batches: everyone's (user_id None) or only that user's."""
     with db.tx() as conn:
         done = [r[0] for r in conn.execute(
             "SELECT id FROM batches WHERE NOT EXISTS (SELECT 1 FROM items WHERE items.batch_id = batches.id "
             "AND items.status IN ('queued', 'running')) AND (? IS NULL OR created_by = ?)", (user_id, user_id))]
+        _remember_for_follows(conn, done)
         conn.executemany("DELETE FROM items WHERE batch_id = ?", [(i,) for i in done])
         conn.executemany("DELETE FROM batches WHERE id = ?", [(i,) for i in done])
     return len(done)
@@ -230,6 +257,7 @@ def clear_finished(user_id: int | None = None) -> int:
 def remove_batch(batch_id: int) -> None:
     cancel_batch(batch_id)
     with db.tx() as conn:
+        _remember_for_follows(conn, [batch_id])
         conn.execute("DELETE FROM items WHERE batch_id = ?", (batch_id,))
         conn.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
 
@@ -259,11 +287,13 @@ def controller() -> autotune.Controller:
 def _queued(limit: int):
     paused = [loc for loc, until in _paused.items() if until > time.monotonic()]
     skip = f"AND batches.location_id NOT IN ({','.join('?' * len(paused))}) " if paused else ""
+    if _running:  # retried while its cancelled run is still winding down: that has to finish first
+        skip += f"AND items.id NOT IN ({','.join('?' * len(_running))}) "
     return db.query(
         "SELECT items.*, batches.query, batches.result_index, batches.title, batches.mode, batches.quality AS wanted_quality, "
-        "batches.series_name, batches.season, batches.episode_offset, batches.location_id FROM items JOIN batches ON batches.id = items.batch_id "
+        "batches.series_name, batches.season, batches.episode_offset, batches.location_id, batches.follow_id FROM items JOIN batches ON batches.id = items.batch_id "
         f"WHERE items.status = 'queued' {skip}ORDER BY batches.position, batches.id, items.position, items.id LIMIT ?",
-        (*paused, limit))
+        (*paused, *_running, limit))
 
 
 def _finished_sizes():
@@ -420,6 +450,8 @@ async def _download_both(item, index: int, workdir, on_progress, current) -> tup
 
 
 def _cancelled(item_id: int) -> bool:
+    if item_id in _stopped:
+        return True
     row = db.query_one("SELECT status FROM items WHERE id = ?", (item_id,))
     return row is None or row["status"] == "cancelled"
 
@@ -458,6 +490,13 @@ async def _run_item(item) -> None:
     try:
         location = locations.get(item["location_id"])
         await _share_ready(location)
+        if (item["follow_id"] or db.get_setting("skip_existing")) and await asyncio.to_thread(
+                existing_episodes, location["id"], item["series_name"], item["season"], item["title"],
+                [item["episode"]], item["episode_offset"]):
+            # Queued while the share was down, when nobody could tell
+            _settle(item_id, status="skipped", progress=100, detail="Already downloaded")
+            _after_done(item, "", location)
+            return
         dub = item["mode"] == "dub"
         index = await anicli.resolve_index(item["query"], item["result_index"], item["title"], dub)
         note = ""
@@ -466,23 +505,30 @@ async def _run_item(item) -> None:
         else:
             outputs, quality_used = await _download_best(item, index, dub, workdir, on_progress, current)
         await _wait_for_share(item_id, location)
+        if _cancelled(item_id):
+            raise asyncio.CancelledError()
         _set_item(item_id, detail="Moving to " + location["name"] + "…", progress=100)
         naming = db.get_setting("naming")
         target = episode_path(location["path"], item["series_name"], item["season"], item["episode"], item["title"],
                               naming, item["episode_offset"])
         video = await asyncio.to_thread(_move_into_place, outputs, str(target), location)
         await asyncio.to_thread(library.add_episode, video, location["name"])
-        _set_item(item_id, status="done", detail=note, dest=video, quality=quality_used, log="\n".join(log_lines),
-                  bytes=autotune.downloaded(item_id))
+        # Cancelled during the copy: too late, it's in the library, so say so
+        _settle(item_id, status="done", detail=note, error="", dest=video, quality=quality_used, log="\n".join(log_lines),
+                bytes=autotune.downloaded(item_id))
         _after_done(item, video, location)
     except _Waiting:
         _paused[item["location_id"]] = time.monotonic() + SHARE_WAIT
-        _set_item(item_id, status="queued", detail=f"Waiting for {location['name']} to reconnect…")
+        if not _cancelled(item_id):
+            _set_item(item_id, status="queued", detail=f"Waiting for {location['name']} to reconnect…")
     except asyncio.CancelledError:
-        _set_item(item_id, status="cancelled", detail="")
+        if not _cancelled(item_id):  # AniStash itself is stopping: carry on after the restart
+            _set_item(item_id, status="queued", detail="")
+            raise
+        _settle(item_id, status="cancelled", detail="")
     except (anicli.AniCliError, locations.LocationError, OSError) as exc:
         if _cancelled(item_id):
-            _set_item(item_id, status="cancelled", detail="")
+            _settle(item_id, status="cancelled", detail="")
             return
         log.warning("Episode %s of %s failed: %s", item["episode"], item["title"], exc)
         if isinstance(exc, anicli.AniCliError) and autotune.THROTTLED.search(str(exc)) and auto():
@@ -493,6 +539,7 @@ async def _run_item(item) -> None:
         _set_item(item_id, status="failed", detail="", error=f"Unexpected error: {exc}")
     finally:
         _running.pop(item_id, None)
+        _stopped.discard(item_id)
         _phase.pop(item_id, None)
         autotune.finish(item_id)
         shutil.rmtree(workdir, ignore_errors=True)
@@ -516,11 +563,14 @@ def rescan(batch_id: int) -> int:
     return len(folders)
 
 
-def _after_done(item, video: str | None, location) -> None:
+def _after_done(item, video: str, location) -> None:
+    """`video` is empty for an episode that turned out to be there already."""
     refresh = db.get_setting("media_refresh")
-    if refresh == "off" or not video:
+    if refresh == "off":
         return
     if refresh == "episode":
+        if not video:
+            return
         mediaserver.notify([os.path.dirname(video)], location, item["batch_id"])
         return
     remaining = db.query_one("SELECT COUNT(*) AS n FROM items WHERE batch_id = ? AND status IN ('queued', 'running')",
@@ -529,7 +579,8 @@ def _after_done(item, video: str | None, location) -> None:
         dests = [r["dest"] for r in db.query("SELECT dest FROM items WHERE batch_id = ? AND status = 'done' AND dest != ''",
                                              (item["batch_id"],))]
         folders = sorted({os.path.dirname(d) for d in dests})
-        mediaserver.notify(folders, location, item["batch_id"])
+        if folders:
+            mediaserver.notify(folders, location, item["batch_id"])
 
 
 async def worker() -> None:
